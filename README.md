@@ -221,6 +221,8 @@ A community camera mod for the MG4 EV (AAOS 9, pre-2026 facelift), featuring liv
 
 **Turn panorama** is available independently under **Parking** (the right camera panel) and **Digital Rearview** (the infotainment overlay). In Drive, a left or right indicator opens the stitched view. With no indicator, steering opens it at 90° from center at speeds up to 15 km/h, and it closes as the steering wheel comes back below 65°. The view pans toward the projected path while turning. The normal view returns after the trigger clears, and reverse uses the existing rear camera route. The panorama requires valid vehicle calibration and fresh front and relevant side frames.
 
+In **Settings → Signal Camera**, enable **Fit popup to Android Auto right tile** to use the measured right card in the MG4 EH32 Android Auto projection on a 1920 × 720 display. It uses a 613 × 364 px popup at (1293, 218) and matches the card’s elliptical corners. The floating window returns to its saved placement outside Android Auto.
+
 ## Quick Guides
 
 **App display**

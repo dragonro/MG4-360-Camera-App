@@ -148,6 +148,7 @@ public final class SettingsDialogController {
         SharedPreferences prefs = UiPrefs.getPrefs(activity);
         views = bindViews(prefs);
         wireOemCameraControls();
+        wirePreviewToggle(prefs, R.id.switchAndroidAutoRightTile, UiPrefs.KEY_ANDROID_AUTO_RIGHT_TILE);
         wirePreviewToggle(prefs, R.id.switchSignalCurbsideView, UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW);
         wirePreviewToggle(prefs, R.id.switchSurroundFollowSteering, UiPrefs.KEY_SURROUND_FOLLOW_STEERING);
         wirePreviewToggle(prefs, R.id.switchParkingTurnView, UiPrefs.KEY_PARKING_TURN_VIEW);

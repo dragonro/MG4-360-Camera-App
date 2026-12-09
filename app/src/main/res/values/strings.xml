@@ -417,4 +417,6 @@
     <string name="settings_surround_follow_steering">Orient 3D with steering</string>
     <string name="settings_turn_panorama">Turn panorama</string>
     <string name="settings_turn_panorama_hint">Opens in Drive with the turn signal, or at 15 km/h or less when the steering wheel reaches 90°.</string>
+    <string name="settings_android_auto_right_tile">Fit popup to Android Auto right tile</string>
+    <string name="settings_android_auto_right_tile_hint">Uses the right tile when Android Auto is visible on the MG4.</string>
 </resources>

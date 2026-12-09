@@ -37,6 +37,32 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:labelFor="@id/switchAndroidAutoRightTile"
+                android:text="@string/settings_android_auto_right_tile" />
+
+            <Switch
+                android:id="@+id/switchAndroidAutoRightTile"
+                style="@style/DrivehubSettingsSwitch"
+                android:contentDescription="@string/settings_android_auto_right_tile" />
+        </LinearLayout>
+        <TextView
+            style="@style/DrivehubSettingsCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_android_auto_right_tile_hint" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="72dp"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/DrivehubSettingsCardRowLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="@string/settings_signal_curbside_view" />
 
             <Switch

@@ -20,6 +20,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Point;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -37,7 +38,6 @@ import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -82,7 +82,8 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     private static volatile String sOverlayReason = "";
 
     private WindowManager windowManager;
-    private View overlayView;
+    private CameraOverlayCard overlayView;
+    private boolean rightTile;
     private enum Preview { CAMERA, CURBSIDE, SURROUND, TURN }
     private TextureView textureView;
     private SideCameraView curbsideView;
@@ -136,6 +137,13 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             mainHandler.postDelayed(this, 50);
         }
     };
+    private final Runnable projectionPoll = new Runnable() {
+        @Override public void run() {
+            if (overlayView == null || !isRightTileSelected()) return;
+            refreshRightTile();
+            mainHandler.postDelayed(this, 500);
+        }
+    };
     private final Choreographer.FrameCallback resizeFrameCallback = frameTimeNanos -> {
         resizeFrameScheduled = false;
         applyPendingResize();
@@ -151,7 +159,10 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     private android.content.SharedPreferences uiPrefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (sharedPreferences, key) -> {
-                if (UiPrefs.KEY_REARVIEW_TURN_VIEW.equals(key)) {
+                if (UiPrefs.KEY_ANDROID_AUTO_RIGHT_TILE.equals(key)) {
+                    refreshRightTile();
+                    monitorProjection();
+                } else if (UiPrefs.KEY_REARVIEW_TURN_VIEW.equals(key)) {
                     sampleTurnYaw();
                     restartTurnMonitor();
                     updateOverlayPresentation(false);
@@ -302,11 +313,13 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             updatePreviewOutput();
         }
         restartTurnMonitor();
+        monitorProjection();
         return START_STICKY;
     }
 
     private void showFloatingWindow() {
         if (windowManager == null) return;
+        rightTile = shouldUseRightTile();
 
         int layoutType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
 
@@ -330,6 +343,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
                 getVisibleOverlayHeight(),
                 layoutType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -344,7 +358,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         preferredScreenY = sp.getInt(KEY_SCREEN_Y, sp.getInt(KEY_LAST_Y, 120));
         overlayParams.x = preferredScreenX;
         overlayParams.y = preferredScreenY;
-        if (!restoreLegacyPosition) clampOverlayPositionToScreen();
+        if (rightTile || !restoreLegacyPosition) clampOverlayPositionToScreen();
 
         overlayView = createOverlayCard();
 
@@ -352,7 +366,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScaleBegin(ScaleGestureDetector detector) {
-                        if (uiPrefs != null && UiPrefs.isOverlayResizeLocked(uiPrefs)) {
+                        if (rightTile || (uiPrefs != null && UiPrefs.isOverlayResizeLocked(uiPrefs))) {
                             return false;
                         }
                         if (!resizePending) {
@@ -364,7 +378,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
 
                     @Override
                     public boolean onScale(ScaleGestureDetector detector) {
-                        if (uiPrefs != null && UiPrefs.isOverlayResizeLocked(uiPrefs)) {
+                        if (rightTile || (uiPrefs != null && UiPrefs.isOverlayResizeLocked(uiPrefs))) {
                             return true;
                         }
                         float factor = detector.getScaleFactor();
@@ -429,7 +443,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
                     if (scaleGestureDetector.isInProgress()) {
                         return true;
                     }
-                    if (uiPrefs != null && UiPrefs.isOverlayMoveLocked(uiPrefs)) {
+                    if (rightTile || (uiPrefs != null && UiPrefs.isOverlayMoveLocked(uiPrefs))) {
                         return true;
                     }
                     float dx = event.getRawX() - initialTouchX;
@@ -524,15 +538,13 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         resizeTargetWidthPx = overlayWidthPx;
     }
 
-    private View createOverlayCard() {
-        FrameLayout card = new FrameLayout(this);
+    private CameraOverlayCard createOverlayCard() {
+        CameraOverlayCard card = new CameraOverlayCard(this);
         card.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
-        card.setBackgroundResource(R.drawable.bg_overlay_tile);
-        card.setClipToOutline(true);
-        card.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        card.setRightTile(rightTile);
 
         textureView = new TextureView(this);
         textureView.setLayoutParams(new FrameLayout.LayoutParams(
@@ -664,6 +676,11 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private void normalizeOverlaySize() {
+        if (rightTile) {
+            overlayWidthPx = AndroidAutoTile.WIDTH;
+            overlayHeightPx = AndroidAutoTile.HEIGHT;
+            return;
+        }
         boolean portrait = preview() == Preview.CURBSIDE || shouldRotatePreviewToDrivingDirection();
         boolean isLandscape = preferredWidthPx >= preferredHeightPx;
         if (portrait == isLandscape) {
@@ -686,6 +703,10 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private boolean shouldRotatePreviewToDrivingDirection() {
+        return !rightTile && wantsDrivingDirectionRotation();
+    }
+
+    private boolean wantsDrivingDirectionRotation() {
         CameraIndex ci = CameraIndex.fromVideoIndex(cameraIndex);
         return uiPrefs != null && preview() == Preview.CAMERA
                 && UiPrefs.isOverlayRotationToDrivingDirectionEnabled(uiPrefs)
@@ -726,7 +747,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private boolean isCompactEnabled() {
-        return uiPrefs != null && preview() == Preview.CAMERA
+        return !rightTile && uiPrefs != null && preview() == Preview.CAMERA
                 && OVERLAY_REASON_SIGNAL.equals(overlayReason)
                 && uiPrefs.getBoolean(UiPrefs.KEY_SIGNAL_COMPACT_ENABLED, false);
     }
@@ -785,10 +806,58 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             tv.setTranslationX(0f);
             tv.setTranslationY(0f);
         } else {
-            tv.setTransform(null);
+            tv.setTransform(rightTile ? rightTileTextureTransform() : null);
             tv.setTranslationX(compact.translationX);
             tv.setTranslationY(compact.translationY);
         }
+    }
+
+    private Matrix rightTileTextureTransform() {
+        float width = AndroidAutoTile.WIDTH, height = AndroidAutoTile.HEIGHT;
+        boolean rotate = wantsDrivingDirectionRotation();
+        float scale = rotate ? Math.min(height / 720f, width / 480f)
+                : Math.max(width / 720f, height / 480f);
+        float dx = (width - 720f * scale) / 2f, dy = (height - 480f * scale) / 2f;
+        Matrix transform = new Matrix();
+        transform.setRectToRect(new RectF(0, 0, width, height),
+                new RectF(dx, dy, width - dx, height - dy), Matrix.ScaleToFit.FILL);
+        if (rotate) {
+            CameraIndex camera = CameraIndex.fromVideoIndex(cameraIndex);
+            transform.postRotate(camera.drivingDirectionRotationDegrees(), width / 2f, height / 2f);
+        }
+        return transform;
+    }
+
+    private boolean isRightTileSelected() {
+        return uiPrefs != null && uiPrefs.getBoolean(UiPrefs.KEY_ANDROID_AUTO_RIGHT_TILE, false);
+    }
+
+    private boolean shouldUseRightTile() {
+        if (!isRightTileSelected()) return false;
+        Point screen = FloatingWindowGeometry.screenSize(this);
+        return AndroidAutoTile.supportsDisplay(screen.x, screen.y)
+                && AndroidAutoTile.isProjectionForeground(this);
+    }
+
+    private void monitorProjection() {
+        mainHandler.removeCallbacks(projectionPoll);
+        if (overlayView != null && isRightTileSelected()) mainHandler.post(projectionPoll);
+    }
+
+    private void refreshRightTile() {
+        if (overlayView == null || fadeOutPending) return;
+        boolean shouldUse = shouldUseRightTile();
+        if (rightTile == shouldUse) return;
+        cancelPendingResize();
+        if (geometry != null) geometry.setPaused(false);
+        removeProjectedOutput();
+        rightTile = shouldUse;
+        overlayView.setRightTile(rightTile);
+        applyOverlayCornerRadius();
+        boolean migrate = migrateLegacyPosition();
+        updateOverlayPresentation(false);
+        if (migrate) saveOverlayLayoutPrefs();
+        updatePreviewOutput();
     }
 
     private int windowOriginX() { return geometry == null ? 0 : geometry.originX(); }
@@ -801,6 +870,11 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
 
     private void clampOverlayPositionToScreen() {
         if (overlayParams == null) return;
+        if (rightTile) {
+            overlayParams.x = AndroidAutoTile.LEFT - windowOriginX();
+            overlayParams.y = AndroidAutoTile.TOP - windowOriginY();
+            return;
+        }
         Rect bounds = getAvailableOverlayBoundsPx();
         FloatingWindowPlacement place = FloatingWindowPlacement.calculate(
                 preferredScreenX, preferredScreenY, overlayParams.width, overlayParams.height,
@@ -830,13 +904,17 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             windowManager.updateViewLayout(overlayView, overlayParams);
     }
 
+    private boolean migrateLegacyPosition() {
+        if (!restoreLegacyPosition || rightTile || geometry == null || !geometry.isMeasured()) return false;
+        preferredScreenX += windowOriginX();
+        preferredScreenY += windowOriginY();
+        restoreLegacyPosition = false;
+        return true;
+    }
+
     private void onWindowGeometryChanged() {
         if (overlayView == null || overlayParams == null || geometry == null) return;
-        boolean migrate = restoreLegacyPosition;
-        if (migrate) {
-            rememberVisiblePosition();
-            restoreLegacyPosition = false;
-        }
+        boolean migrate = migrateLegacyPosition();
         int oldX = overlayParams.x, oldY = overlayParams.y;
         int oldWidth = overlayParams.width, oldHeight = overlayParams.height;
         normalizeOverlaySize();
@@ -859,7 +937,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private void saveOverlayLayoutPrefs() {
-        if (overlayParams == null) return;
+        if (overlayParams == null || rightTile) return;
         try {
             android.content.SharedPreferences sp =
                     getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -891,6 +969,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             overlayView.animate().cancel();
         }
         mainHandler.removeCallbacks(turnTick);
+        mainHandler.removeCallbacks(projectionPoll);
         removeProjectedOutput();
         if (overlaySteering != null) {
             overlaySteering.close();
@@ -1034,11 +1113,11 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         CameraHandoffController.demand("overlay", false);
         textureView.setVisibility(View.INVISIBLE);
         removeProjectedOutput();
-        FrameLayout card = (FrameLayout) overlayView;
+        FrameLayout card = overlayView;
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         if (output == Preview.CURBSIDE) {
-            curbsideView = SideCameraView.forOverlay(this, camera);
+            curbsideView = SideCameraView.forOverlay(this, camera, rightTile);
             card.addView(curbsideView, 1, fill);
             curbsideStatus = new TextView(this);
             curbsideStatus.setText(camera == CameraIndex.LEFT
@@ -1050,7 +1129,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             curbsideView.setListener(mask -> curbsideStatus.setVisibility(mask == 0 ? View.VISIBLE : View.GONE));
             curbsideView.startOverlay();
         } else {
-            surroundView = new BirdseyeView(this, null);
+            surroundView = BirdseyeView.forOverlay(this, rightTile);
             surroundView.configureOverlay(signalYaw, () -> {
                 surroundFallback = true;
                 updateOverlayPresentation(false);
@@ -1078,10 +1157,10 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         }
         removeProjectedOutput();
         showRawPreview();
-        turnPanel = new BirdseyeView(this, null);
+        turnPanel = BirdseyeView.forOverlay(this, rightTile);
         turnPanel.configureTurnOverlay(turnYaw);
         // Keep the normal preview above the panorama until its first usable frame.
-        ((FrameLayout) overlayView).addView(turnPanel, 0, new FrameLayout.LayoutParams(
+        overlayView.addView(turnPanel, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         turnPanel.resumeDisplay();
     }
@@ -1090,19 +1169,19 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         if (curbsideView != null) {
             curbsideView.setListener(null);
             curbsideView.stopOverlay();
-            ((FrameLayout) overlayView).removeView(curbsideStatus);
-            ((FrameLayout) overlayView).removeView(curbsideView);
+            overlayView.removeView(curbsideStatus);
+            overlayView.removeView(curbsideView);
             curbsideStatus = null;
             curbsideView = null;
         }
         if (surroundView != null) {
             surroundView.pauseDisplay();
-            ((FrameLayout) overlayView).removeView(surroundView);
+            overlayView.removeView(surroundView);
             surroundView = null;
         }
         if (turnPanel != null) {
             turnPanel.pauseDisplay();
-            ((FrameLayout) overlayView).removeView(turnPanel);
+            overlayView.removeView(turnPanel);
             turnPanel = null;
             textureView.setAlpha(1f);
         }

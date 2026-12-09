@@ -101,6 +101,7 @@ public final class UiPrefs {
     public static final float DEFAULT_PARKING_FRONT_WHEEL_ANGLE = 16.5f;
     public static final float DEFAULT_PARKING_REAR_WHEEL_ANGLE = -45f;
     public static final String KEY_SHOW_STATUS_BAR = "showStatusBar";
+    public static final String KEY_ANDROID_AUTO_RIGHT_TILE = "androidAutoRightTile";
     public static final String KEY_SIGNAL_CURBSIDE_VIEW = "signalCurbsideView";
     public static final String KEY_REARVIEW_SIGNAL_VIEW = "rearviewSignalView";
     public static final String KEY_REARVIEW_SURROUND_VIEW = "rearviewSurroundView";

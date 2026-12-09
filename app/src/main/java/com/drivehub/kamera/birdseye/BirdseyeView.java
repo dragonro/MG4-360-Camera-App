@@ -49,7 +49,7 @@ public final class BirdseyeView extends FrameLayout {
     private final SharedPreferences prefs;
     private final CalibrationLoader calibrationLoader;
     private final CalibrationStore calibrationStore;
-    private final BirdseyeSurface gl;
+    private final BirdseyeOutput gl;
     private final TextView message, cameraWarning;
     private final Source source = new Source(BirdseyeOwnerIds.next());
     private final BirdseyeRenderer renderer;
@@ -148,7 +148,7 @@ public final class BirdseyeView extends FrameLayout {
         modeToggle.setVisibility(GONE);
         wideToggle.setVisibility(GONE);
         guidesToggle.setVisibility(GONE);
-        gl.setOnTouchListener(null);
+        gl.view().setOnTouchListener(null);
     }
 
     public void setTurnOverlayYaw(float yaw) {
@@ -355,38 +355,43 @@ public final class BirdseyeView extends FrameLayout {
     }
 
     public BirdseyeView(Context context, AttributeSet attrs) {
-        this(context,attrs,CalibrationStore.get(context));
+        this(context, attrs, CalibrationStore.get(context), false);
     }
-    private BirdseyeView(Context context, AttributeSet attrs, CalibrationStore store) {
-        this(context,attrs,store::loadVehicle,store,null);
+    public static BirdseyeView forOverlay(Context context, boolean roundedTile) {
+        return new BirdseyeView(context, null, CalibrationStore.get(context), roundedTile);
+    }
+    private BirdseyeView(Context context, AttributeSet attrs, CalibrationStore store, boolean textureOutput) {
+        this(context,attrs,store::loadVehicle,store,null,textureOutput);
         ProjectionAssets.useDiskCache(CalibrationStore.directory(context));
     }
     BirdseyeView(Context context, AttributeSet attrs, CalibrationLoader calibrationLoader) {
-        this(context,attrs,calibrationLoader,null,null);
+        this(context,attrs,calibrationLoader,null,null,false);
     }
 
     BirdseyeView(Context context, CalibrationLoader loader, BirdseyeRenderer.Frames frames) {
-        this(context, null, loader, null, frames);
+        this(context, null, loader, null, frames, false);
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private BirdseyeView(Context context, AttributeSet attrs, CalibrationLoader calibrationLoader, CalibrationStore store,
-                         BirdseyeRenderer.Frames frames) {
+                         BirdseyeRenderer.Frames frames, boolean textureOutput) {
         super(context, attrs);
         renderer = new BirdseyeRenderer(frames == null ? source : frames, context.getAssets());
         this.calibrationLoader=calibrationLoader;this.calibrationStore=store;
         setBackgroundColor(Color.BLACK);
         prefs = UiPrefs.getPrefs(context);
         renderer.setPdcGeometry(pdc);
-        gl = new BirdseyeSurface(context, renderer, ready -> {
+        BirdseyeSurface.Listener surfaceListener = ready -> {
             surfaceReady = ready;if(ready)trace("surface available");
             if (!ready) stopSource();
             else if (resumed && !blocked && !renderFailed) startSource();
-        });
+        };
+        gl = textureOutput ? new BirdseyeTexture(context, renderer, surfaceListener)
+                : new BirdseyeSurface(context, renderer, surfaceListener);
         gl.setOnImageChanged(this::updateCameraMessage);
         gl.setPoseUpdate(this::updateSteeringFrame);
         gl.setContinuousRendering(false);
-        addView(gl, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        addView(gl.view(), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         cameraWarning = text(context, 12);
         cameraWarning.setBackgroundColor(0xCC10151C);
         cameraWarning.setVisibility(GONE);
@@ -454,7 +459,7 @@ public final class BirdseyeView extends FrameLayout {
                 if(renderer.threeDRequested&&!scale.isInProgress()&&b.getPointerCount()==1)renderer.orbit.rotate(-dx,-dy);return true;
             }
         });
-        gl.setOnTouchListener((v,event)->{
+        gl.view().setOnTouchListener((v,event)->{
             if(!renderer.threeDRequested&&!renderer.wideRequested)return false;
             if(event.getActionMasked()==MotionEvent.ACTION_DOWN)scale.setQuickScaleEnabled(renderer.threeDRequested);
             v.getParent().requestDisallowInterceptTouchEvent(true);

@@ -415,4 +415,6 @@
     <string name="settings_surround_follow_steering">3D nach Lenkung ausrichten</string>
     <string name="settings_turn_panorama">Kurvenpanorama</string>
     <string name="settings_turn_panorama_hint">Öffnet in D beim Blinken oder bei mindestens 90° Lenkradwinkel und bis zu 15 km/h.</string>
+    <string name="settings_android_auto_right_tile">Kamerafenster an rechte Android-Auto-Kachel anpassen</string>
+    <string name="settings_android_auto_right_tile_hint">Verwendet die rechte Kachel, wenn Android Auto im MG4 sichtbar ist.</string>
 </resources>

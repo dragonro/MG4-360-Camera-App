@@ -12,7 +12,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 /** The framework GL thread draws continuously while the camera source is active. */
 @android.annotation.SuppressLint("ViewConstructor")
-public final class BirdseyeSurface extends GLSurfaceView {
+public final class BirdseyeSurface extends GLSurfaceView implements BirdseyeOutput {
     public interface Listener { void available(boolean ready); }
 
     private final BirdseyeRenderer renderer;
@@ -43,6 +43,8 @@ public final class BirdseyeSurface extends GLSurfaceView {
         setRenderMode(RENDERMODE_CONTINUOUSLY);
     }
 
+    @Override public android.view.View view() { return this; }
+
     // Keep UI-owned steering state current independently of the GL draw loop.
     private final Runnable poseTick = new Runnable() {
         @Override public void run() {
@@ -52,7 +54,7 @@ public final class BirdseyeSurface extends GLSurfaceView {
         }
     };
 
-    void setPoseUpdate(Runnable update) {
+    @Override public void setPoseUpdate(Runnable update) {
         updatePose = update;
         updatePoseTracking();
     }
@@ -101,9 +103,9 @@ public final class BirdseyeSurface extends GLSurfaceView {
         presented = null;
     }
 
-    void setOnImageChanged(Runnable callback) { onImageChanged = callback; }
+    @Override public void setOnImageChanged(Runnable callback) { onImageChanged = callback; }
 
-    int presentedMask() {
+    @Override public int presentedMask() {
         PresentedImage image = presented;
         if (!resumed || !surfaceReady || image == null || !renderer.isCurrentGeneration(image.generation)
                 || SystemClock.elapsedRealtime() - lastPresentedDrawMs > BirdseyeFrameHealth.DISPLAY_HOLD_US / 1000)
@@ -111,7 +113,7 @@ public final class BirdseyeSurface extends GLSurfaceView {
         return image.mask;
     }
 
-    long presentationDelayMs() {
+    @Override public long presentationDelayMs() {
         PresentedImage image = presented;
         return image == null ? -1 : SystemClock.elapsedRealtime() - image.observedAt;
     }

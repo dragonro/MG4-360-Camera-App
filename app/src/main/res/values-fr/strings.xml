@@ -340,4 +340,6 @@
     <string name="settings_surround_follow_steering">Orienter la 3D selon le braquage</string>
     <string name="settings_turn_panorama">Panorama en virage</string>
     <string name="settings_turn_panorama_hint">En marche avant, s’ouvre avec le clignotant ou lorsque le volant atteint 90° à 15 km/h ou moins.</string>
+    <string name="settings_android_auto_right_tile">Ajuster la fenêtre à la tuile droite Android Auto</string>
+    <string name="settings_android_auto_right_tile_hint">Utilise la tuile droite lorsque Android Auto est affiché sur la MG4.</string>
 </resources>

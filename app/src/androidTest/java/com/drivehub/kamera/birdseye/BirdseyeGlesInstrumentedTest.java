@@ -155,6 +155,42 @@ public class BirdseyeGlesInstrumentedTest {
         try(FileOutputStream out=new FileOutputStream(file)){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}
         image.recycle();
     }
+    @Test public void textureBackedSurroundOutputPresentsNewFrames() throws Exception {
+        BirdseyeSynthetic frames = new BirdseyeSynthetic();
+        frames.fixedClockUs = 1_000_000;
+        BirdseyeRenderer renderer = new BirdseyeRenderer(frames);
+        renderer.setMesh(new BirdseyeMesh(frames.calibration));
+        RivelaScene scene = new RivelaScene(frames.calibration);
+        scene.prepareTurnMesh();
+        renderer.setScene(scene);
+        renderer.turnYaw = 35f;
+        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<BirdseyeTexture> output =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        try (androidx.test.core.app.ActivityScenario<com.drivehub.kamera.MainActivity> scenario =
+                     androidx.test.core.app.ActivityScenario.launch(com.drivehub.kamera.MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                BirdseyeTexture view = new BirdseyeTexture(activity, renderer, available -> {});
+                output.set(view);
+                view.setOnImageChanged(() -> {
+                    if (view.presentedMask() == 15 && renderer.turnActive) ready.countDown();
+                });
+                activity.addContentView(view, new android.widget.FrameLayout.LayoutParams(613, 364));
+                view.setContinuousRendering(true);
+                view.onResume();
+            });
+            assertTrue("Texture-backed EGL output failed: " + renderer.error,
+                    ready.await(8, java.util.concurrent.TimeUnit.SECONDS));
+            scenario.onActivity(activity -> {
+                BirdseyeTexture view = output.get();
+                view.onPause();
+                assertEquals(0, view.presentedMask());
+                ((android.view.ViewGroup) view.getParent()).removeView(view);
+            });
+        }
+    }
+
     @Test public void turnPanoramaPansAcrossDistinctFeedsAndFallsBackWhenSideFrameExpires() {
         BirdseyeCalibration calibration = BirdseyeCalibration.parse(BirdseyeSynthetic.calibrationBytes());
         RivelaScene scene = new RivelaScene(calibration);
