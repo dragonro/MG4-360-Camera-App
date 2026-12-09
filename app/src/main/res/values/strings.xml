@@ -415,4 +415,6 @@
     <string name="settings_rearview_signal_view">View while signaling</string>
     <string name="settings_rearview_view_direction">Signal camera</string>
     <string name="settings_surround_follow_steering">Orient 3D with steering</string>
+    <string name="settings_turn_panorama">Turn panorama</string>
+    <string name="settings_turn_panorama_hint">Opens in Drive with the turn signal, or at 15 km/h or less when the steering wheel reaches 90°.</string>
 </resources>

@@ -12,6 +12,8 @@ public final class RivelaScene {
     public final CarFrame car;
     private final FisheyeCamera[] cameras=new FisheyeCamera[4];
     private volatile Bowl bowl;
+    private volatile CylindricalTurnMesh turnMesh;
+    private boolean turnMeshFailed;
     private float[] rearGround;
     private final double flatMm;
     public RivelaScene(BirdseyeCalibration calibration) {
@@ -30,6 +32,19 @@ public final class RivelaScene {
     }
     public FisheyeCamera camera(int index) { return cameras[index]; }
     public Bowl bowl() { return bowl; }
+    CylindricalTurnMesh turnMesh() { return turnMesh; }
+
+    /** Called by the existing calibration worker. Keep the normal surround view on a failure. */
+    synchronized void prepareTurnMesh() {
+        if (turnMesh != null || turnMeshFailed) return;
+        try {
+            validateBowlLenses();
+            turnMesh = new CylindricalTurnMesh(this);
+        } catch (RuntimeException | OutOfMemoryError error) {
+            turnMeshFailed = true;
+            android.util.Log.w("Birdseye", "Cylindrical projection unavailable", error);
+        }
+    }
     float[] rearGround() { return rearGround; }
     /** Scene IO worker only, never capture/UI/GL. Validate the extended lens range independently. */
     public synchronized void prepareBowl() {

@@ -150,6 +150,7 @@ public final class SettingsDialogController {
         wireOemCameraControls();
         wirePreviewToggle(prefs, R.id.switchSignalCurbsideView, UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW);
         wirePreviewToggle(prefs, R.id.switchSurroundFollowSteering, UiPrefs.KEY_SURROUND_FOLLOW_STEERING);
+        wirePreviewToggle(prefs, R.id.switchParkingTurnView, UiPrefs.KEY_PARKING_TURN_VIEW);
         wireParkingSettings(prefs);
         wireSubControllers(prefs);
         wireRearviewDisplaySettings(prefs);
@@ -528,6 +529,7 @@ public final class SettingsDialogController {
 
     private void wireRearviewDisplaySettings(SharedPreferences prefs) {
         wirePreviewToggle(prefs, R.id.switchRearviewSurroundView, UiPrefs.KEY_REARVIEW_SURROUND_VIEW);
+        wirePreviewToggle(prefs, R.id.switchRearviewTurnView, UiPrefs.KEY_REARVIEW_TURN_VIEW);
         SegmentedControl signalView = dialog.findViewById(R.id.segRearviewSignalView);
         UiPrefs.RearviewSignalView selected = UiPrefs.RearviewSignalView.fromPreferences(prefs);
         signalView.check(selected == UiPrefs.RearviewSignalView.CURBSIDE ? R.id.segRearviewSignalCurbside

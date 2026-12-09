@@ -104,6 +104,8 @@ public final class UiPrefs {
     public static final String KEY_SIGNAL_CURBSIDE_VIEW = "signalCurbsideView";
     public static final String KEY_REARVIEW_SIGNAL_VIEW = "rearviewSignalView";
     public static final String KEY_REARVIEW_SURROUND_VIEW = "rearviewSurroundView";
+    public static final String KEY_PARKING_TURN_VIEW = "parkingTurnView";
+    public static final String KEY_REARVIEW_TURN_VIEW = "rearviewTurnView";
     public static final String KEY_SURROUND_FOLLOW_STEERING = "surroundFollowSteering";
     public static final String KEY_ALLOW_BETA_UPDATES = "allowBetaUpdates";
     public static final String KEY_SMOOTH_ENTRY = "smoothEntry";

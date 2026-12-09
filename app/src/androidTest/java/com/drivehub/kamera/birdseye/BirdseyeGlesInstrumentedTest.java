@@ -155,6 +155,52 @@ public class BirdseyeGlesInstrumentedTest {
         try(FileOutputStream out=new FileOutputStream(file)){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}
         image.recycle();
     }
+    @Test public void turnPanoramaPansAcrossDistinctFeedsAndFallsBackWhenSideFrameExpires() {
+        BirdseyeCalibration calibration = BirdseyeCalibration.parse(BirdseyeSynthetic.calibrationBytes());
+        RivelaScene scene = new RivelaScene(calibration);
+        scene.prepareTurnMesh();
+        assertNotNull(scene.turnMesh());
+        class TurnFrames implements BirdseyeRenderer.Frames {
+            long now = 1_000_000;
+            boolean rightAvailable = true;
+
+            @Override public long copy(int camera, ByteBuffer out, long afterUs) {
+                if (now == afterUs || (camera == 1 && !rightAvailable)) return 0;
+                int u = camera == 0 ? 80 : camera == 1 ? 220 : 128;
+                int v = camera == 0 ? 220 : camera == 1 ? 80 : 128;
+                for (int pair = 0; pair < 360 * 480; pair++) {
+                    out.put((byte) u).put((byte) 130).put((byte) v).put((byte) 130);
+                }
+                return now;
+            }
+
+            @Override public long clockUs() { return now; }
+            @Override public boolean allowed() { return true; }
+        }
+        TurnFrames frames = new TurnFrames();
+        try (Pbuffer egl = new Pbuffer()) {
+            BirdseyeRenderer renderer = setup(frames, calibration);
+            renderer.setScene(scene);
+            renderer.turnYaw = -65f;
+            renderer.onDrawFrame(null);
+            assertTrue(renderer.turnActive);
+            int left = pixel(read(), W / 2, H / 2);
+            assertTrue("Left sample " + Integer.toHexString(left), (left >> 16) > (left & 255) + 35);
+
+            renderer.turnYaw = 65f;
+            renderer.onDrawFrame(null);
+            assertTrue(renderer.turnActive);
+            int right = pixel(read(), W / 2, H / 2);
+            assertTrue("Right sample " + Integer.toHexString(right), (right & 255) > (right >> 16) + 35);
+
+            frames.rightAvailable = false;
+            frames.now += 600_000;
+            renderer.onDrawFrame(null);
+            assertFalse(renderer.turnActive);
+            assertNull(renderer.error);
+        }
+    }
+
     @Test public void actualShaderReconstructsDirectionalGroundAcrossCameraSeamsAndMasksCar() throws Exception {
         try(Pbuffer egl=new Pbuffer()) {
             BirdseyeSynthetic frames=new BirdseyeSynthetic(); frames.fixedClockUs=1_000_000;

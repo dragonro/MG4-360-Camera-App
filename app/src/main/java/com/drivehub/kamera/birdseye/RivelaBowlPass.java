@@ -119,13 +119,13 @@ final class RivelaBowlPass {
         float rearEnd=rearDisplayStart+rearDisplaySpan+BirdseyeCarGeometry.REAR_DISPLAY_EXTENSION_MM;
         GLES20.glUniform4f(GLES20.glGetUniformLocation(bowlProgram,"uRearShadow"),cx,cy+rearEnd/2,
                 (float)currentHalfWidth(scene),rearEnd/2);
-        for(int i=0;i<4;i++) {GLES20.glActiveTexture(GLES20.GL_TEXTURE0+i);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);GLES20.glUniform1i(GLES20.glGetUniformLocation(bowlProgram,"tex"+i),i);}
+        bindCameras(bowlProgram, textures);
         if(rearArtifactFix) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,buffers[3]);
-            groundAttributes();GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,rearGroundCount);
+            groundAttributes(bowlProgram);GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,rearGroundCount);
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,buffers[0]);GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
-        groundAttributes();
+        groundAttributes(bowlProgram);
         GLES20.glDrawElements(GLES20.GL_TRIANGLES,scene.bowl().indices.length,GLES20.GL_UNSIGNED_SHORT,0);
         GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glFrontFace(GLES20.GL_CCW);
         disableAttributes();
@@ -158,10 +158,19 @@ final class RivelaBowlPass {
         disableAttributes();GLES20.glDisable(GLES20.GL_DEPTH_TEST);GlPrograms.check();
     }
     private static double currentHalfWidth(RivelaScene scene){return Math.max(180,scene.car.width/2-40);}
-    private void groundAttributes() {
-        attribute(bowlProgram,"aPos",3,60,0);
-        for(int i=0;i<4;i++)attribute(bowlProgram,"aT"+i,2,60,(3+2*i)*4);
-        attribute(bowlProgram,"aW",4,60,44);
+    static void bindCameras(int program, int[] textures) {
+        for (int index = 0; index < 4; index++) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + index);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[index]);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "tex" + index), index);
+        }
+    }
+
+    static void groundAttributes(int program) {
+        int stride = Bowl.STRIDE * Float.BYTES;
+        attribute(program,"aPos",3,stride,0);
+        for(int i=0;i<4;i++)attribute(program,"aT"+i,2,stride,(3+2*i)*Float.BYTES);
+        attribute(program,"aW",4,stride,11*Float.BYTES);
     }
     private static void attribute(int program,String name,int size,int stride,int offset) {
         int a=GLES20.glGetAttribLocation(program,name);if(a>=0){GLES20.glEnableVertexAttribArray(a);GLES20.glVertexAttribPointer(a,size,GLES20.GL_FLOAT,false,stride,offset);}

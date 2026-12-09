@@ -297,6 +297,11 @@ public class SignalService extends Service {
         inst.updateOverlayDecision();
     }
 
+    public static TurnSignal turnSignal() {
+        SignalService instance = sInstance;
+        return instance == null ? TurnSignal.OFF : TurnSignal.fromValue(instance.currentLamp);
+    }
+
     public static boolean isReverseActive() {
         SignalService inst = sInstance;
         return inst != null && inst.currentGear == REVERSE_GEAR_VALUE;
@@ -1209,9 +1214,10 @@ public class SignalService extends Service {
 
         // An explicitly configured rearview can change views even with the standalone popup off.
         boolean rearviewSignal = rearview.infotainment && (nextMode == 1 || nextMode == 2);
+        SharedPreferences previewPrefs = UiPrefs.getPrefs(this);
         boolean useRearviewMode = rearviewSignal
-                && UiPrefs.RearviewSignalView.fromPreferences(UiPrefs.getPrefs(this))
-                != UiPrefs.RearviewSignalView.CAMERA;
+                && (previewPrefs.getBoolean(UiPrefs.KEY_REARVIEW_TURN_VIEW, false)
+                || UiPrefs.RearviewSignalView.fromPreferences(previewPrefs) != UiPrefs.RearviewSignalView.CAMERA);
         if ((nextMode == 1 || nextMode == 2) && !isOverlayEnabled() && !useRearviewMode) {
             currentMode = nextMode;
             // Also hide any leftover overlay if the setting is disabled.

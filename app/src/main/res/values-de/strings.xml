@@ -413,4 +413,6 @@
     <string name="settings_rearview_signal_view">Ansicht beim Blinken</string>
     <string name="settings_rearview_view_direction">Blinkerkamera</string>
     <string name="settings_surround_follow_steering">3D nach Lenkung ausrichten</string>
+    <string name="settings_turn_panorama">Kurvenpanorama</string>
+    <string name="settings_turn_panorama_hint">Öffnet in D beim Blinken oder bei mindestens 90° Lenkradwinkel und bis zu 15 km/h.</string>
 </resources>

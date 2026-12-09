@@ -9,6 +9,8 @@ import com.drivehub.kamera.helper.app.NotificationChannelHelper;
 import com.drivehub.kamera.side.SideCameraGeometry;
 import com.drivehub.kamera.side.SideCameraView;
 import com.drivehub.kamera.steering.SteeringReader;
+import com.drivehub.kamera.steering.SteeringSnapshot;
+import com.drivehub.kamera.signal.TurnViewPolicy;
 import com.drivehub.kamera.signal.SignalService;
 import com.drivehub.kamera.settings.UiPrefs;
 
@@ -25,6 +27,7 @@ import android.graphics.PixelFormat;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.Gravity;
@@ -80,14 +83,18 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
 
     private WindowManager windowManager;
     private View overlayView;
-    private enum Preview { CAMERA, CURBSIDE, SURROUND }
+    private enum Preview { CAMERA, CURBSIDE, SURROUND, TURN }
     private TextureView textureView;
     private SideCameraView curbsideView;
     private TextView curbsideStatus;
     private Button rearviewModeToggle;
     private boolean surroundFallback;
     private BirdseyeView surroundView;
-    private SteeringReader surroundSteering;
+    private BirdseyeView turnPanel;
+    private SteeringReader overlaySteering;
+    private SteeringSnapshot steering = SteeringSnapshot.EMPTY;
+    private final TurnViewPolicy turnPolicy = new TurnViewPolicy();
+    private float turnYaw = Float.NaN;
     private boolean rearviewSignal;
     private int displayedCameraIndex = -1;
     private Surface textureSurface;
@@ -114,6 +121,21 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     private boolean resizeFrameScheduled;
     private boolean saveLayoutAfterResizeFrame;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable turnTick = new Runnable() {
+        @Override public void run() {
+            if (!turnViewEnabled() || overlayView == null || fadeOutPending) return;
+            boolean wasTurning = Float.isFinite(turnYaw);
+            sampleTurnYaw();
+            if (wasTurning != Float.isFinite(turnYaw)) {
+                updateOverlayPresentation(false);
+                updatePreviewOutput();
+            } else if (turnPanel != null) {
+                turnPanel.setTurnOverlayYaw(turnYaw);
+                textureView.setAlpha(turnPanel.isTurnOverlayReady() ? 0f : 1f);
+            }
+            mainHandler.postDelayed(this, 50);
+        }
+    };
     private final Choreographer.FrameCallback resizeFrameCallback = frameTimeNanos -> {
         resizeFrameScheduled = false;
         applyPendingResize();
@@ -129,7 +151,12 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     private android.content.SharedPreferences uiPrefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (sharedPreferences, key) -> {
-                if (UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW.equals(key)
+                if (UiPrefs.KEY_REARVIEW_TURN_VIEW.equals(key)) {
+                    sampleTurnYaw();
+                    restartTurnMonitor();
+                    updateOverlayPresentation(false);
+                    updatePreviewOutput();
+                } else if (UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW.equals(key)
                         || UiPrefs.KEY_REARVIEW_SIGNAL_VIEW.equals(key)
                         || UiPrefs.KEY_REARVIEW_SURROUND_VIEW.equals(key)) {
                     surroundFallback = false;
@@ -261,6 +288,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             return START_NOT_STICKY;
         }
 
+        sampleTurnYaw();
         if (overlayView == null) {
             showFloatingWindow();
         } else {
@@ -273,6 +301,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             updateOverlayPresentation(false);
             updatePreviewOutput();
         }
+        restartTurnMonitor();
         return START_STICKY;
     }
 
@@ -861,7 +890,12 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         if (overlayView != null) {
             overlayView.animate().cancel();
         }
+        mainHandler.removeCallbacks(turnTick);
         removeProjectedOutput();
+        if (overlaySteering != null) {
+            overlaySteering.close();
+            overlaySteering = null;
+        }
         stopPreview();
         if (textureSurface != null) {
             textureSurface.release();
@@ -913,8 +947,43 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         // no-op
     }
 
+    private boolean turnViewEnabled() {
+        return uiPrefs != null && uiPrefs.getBoolean(UiPrefs.KEY_REARVIEW_TURN_VIEW, false)
+                && (rearviewSignal || OVERLAY_REASON_DIGITAL_REARVIEW.equals(overlayReason));
+    }
+
+    private void sampleTurnYaw() {
+        turnYaw = turnPolicy.update(turnViewEnabled() && !SignalService.isReverseActive()
+                        && !UiPrefs.isOemCameraAccessBlocked(uiPrefs),
+                SignalService.turnSignal(), SignalService.vehicleMotion(), steering,
+                SystemClock.elapsedRealtime());
+    }
+
+    private void restartTurnMonitor() {
+        mainHandler.removeCallbacks(turnTick);
+        updateSteeringReader();
+        if (turnViewEnabled() && overlayView != null) mainHandler.post(turnTick);
+    }
+
+    private void updateSteeringReader() {
+        if (turnViewEnabled() || surroundView != null) {
+            if (overlaySteering == null) {
+                overlaySteering = new SteeringReader(this, snapshot -> {
+                    steering = snapshot;
+                    if (surroundView != null) surroundView.setSteeringSnapshot(snapshot);
+                });
+                overlaySteering.start();
+            }
+        } else if (overlaySteering != null) {
+            overlaySteering.close();
+            overlaySteering = null;
+        }
+    }
+
     private Preview preview() {
-        if (uiPrefs == null || surroundFallback) return Preview.CAMERA;
+        if (uiPrefs == null) return Preview.CAMERA;
+        if (turnViewEnabled() && Float.isFinite(turnYaw)) return Preview.TURN;
+        if (surroundFallback) return Preview.CAMERA;
         if (OVERLAY_REASON_DIGITAL_REARVIEW.equals(overlayReason)) {
             return uiPrefs.getBoolean(UiPrefs.KEY_REARVIEW_SURROUND_VIEW, false)
                     ? Preview.SURROUND : Preview.CAMERA;
@@ -942,11 +1011,15 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             rearviewModeToggle.setContentDescription(getString(surroundSelected
                     ? R.string.main_camera_label_rear : R.string.surround_mode_3d));
         }
+        if (output == Preview.TURN) {
+            showTurnOutput();
+            updateSteeringReader();
+            return;
+        }
         if (output == Preview.CAMERA) {
             removeProjectedOutput();
-            CameraHandoffController.demand("overlay", true);
-            textureView.setVisibility(View.VISIBLE);
-            startPreview();
+            updateSteeringReader();
+            showRawPreview();
             return;
         }
         CameraIndex camera = CameraIndex.fromVideoIndex(cameraIndex);
@@ -985,10 +1058,32 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             });
             card.addView(surroundView, 1, fill);
             surroundView.resumeDisplay();
-            surroundSteering = new SteeringReader(this, surroundView::setSteeringSnapshot);
-            surroundSteering.start();
+            surroundView.setSteeringSnapshot(steering);
         }
         displayedCameraIndex = cameraIndex;
+        updateSteeringReader();
+    }
+
+    private void showRawPreview() {
+        CameraHandoffController.demand("overlay", true);
+        textureView.setVisibility(View.VISIBLE);
+        startPreview();
+    }
+
+    private void showTurnOutput() {
+        if (turnPanel != null) {
+            turnPanel.setTurnOverlayYaw(turnYaw);
+            showRawPreview();
+            return;
+        }
+        removeProjectedOutput();
+        showRawPreview();
+        turnPanel = new BirdseyeView(this, null);
+        turnPanel.configureTurnOverlay(turnYaw);
+        // Keep the normal preview above the panorama until its first usable frame.
+        ((FrameLayout) overlayView).addView(turnPanel, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        turnPanel.resumeDisplay();
     }
 
     private void removeProjectedOutput() {
@@ -1001,17 +1096,22 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             curbsideView = null;
         }
         if (surroundView != null) {
-            surroundSteering.close();
-            surroundSteering = null;
             surroundView.pauseDisplay();
             ((FrameLayout) overlayView).removeView(surroundView);
             surroundView = null;
+        }
+        if (turnPanel != null) {
+            turnPanel.pauseDisplay();
+            ((FrameLayout) overlayView).removeView(turnPanel);
+            turnPanel = null;
+            textureView.setAlpha(1f);
         }
         displayedCameraIndex = -1;
     }
 
     private void startPreview() {
-        if (preview() != Preview.CAMERA) return;
+        Preview output = preview();
+        if (output != Preview.CAMERA && output != Preview.TURN) return;
         long handoffGeneration = CameraHandoffController.generation();
         if (textureSurface == null || !textureSurface.isValid()) {
             return;

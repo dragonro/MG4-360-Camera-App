@@ -414,4 +414,6 @@
     <string name="settings_rearview_signal_view">Pohled při blikání</string>
     <string name="settings_rearview_view_direction">Kamera ve směru blikání</string>
     <string name="settings_surround_follow_steering">Otáčet 3D podle řízení</string>
+    <string name="settings_turn_panorama">Panorama při zatáčení</string>
+    <string name="settings_turn_panorama_hint">Při jízdě vpřed se otevře při blikání nebo při natočení volantu o 90° při rychlosti do 15 km/h.</string>
 </resources>

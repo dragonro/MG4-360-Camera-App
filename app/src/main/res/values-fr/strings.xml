@@ -338,4 +338,6 @@
     <string name="settings_rearview_signal_view">Vue avec le clignotant</string>
     <string name="settings_rearview_view_direction">Caméra du côté indiqué</string>
     <string name="settings_surround_follow_steering">Orienter la 3D selon le braquage</string>
+    <string name="settings_turn_panorama">Panorama en virage</string>
+    <string name="settings_turn_panorama_hint">En marche avant, s’ouvre avec le clignotant ou lorsque le volant atteint 90° à 15 km/h ou moins.</string>
 </resources>

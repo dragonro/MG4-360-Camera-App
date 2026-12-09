@@ -36,6 +36,44 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class ParkingSettingsInstrumentedTest {
+    @Test public void turnPanoramaSettingsToggleIndependentlyAndPersist() {
+        SharedPreferences prefs = UiPrefs.getPrefs(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        String parkingKey = UiPrefs.KEY_PARKING_TURN_VIEW;
+        String rearviewKey = UiPrefs.KEY_REARVIEW_TURN_VIEW;
+        Map<String, ?> saved = prefs.getAll();
+        prefs.edit().remove(parkingKey).remove(rearviewKey)
+                .remove(UiPrefs.KEY_DIGITAL_REARVIEW_DISPLAY_TARGET).commit();
+
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openParking(scenario);
+            dialogView(R.id.switchParkingTurnView).perform(scrollTo())
+                    .check(matches(not(isChecked()))).perform(click());
+            assertTrue(prefs.getBoolean(parkingKey, false));
+            assertFalse(prefs.getBoolean(rearviewKey, false));
+
+            dialogView(R.id.tabDigitalRearview).perform(scrollTo(), click());
+            dialogView(R.id.switchRearviewTurnView).perform(scrollTo())
+                    .check(matches(not(isChecked()))).perform(click());
+            assertTrue(prefs.getBoolean(rearviewKey, false));
+
+            dialogView(R.id.btnClose).perform(click());
+            scenario.recreate();
+            openParking(scenario);
+            dialogView(R.id.switchParkingTurnView).perform(scrollTo()).check(matches(isChecked()));
+            dialogView(R.id.tabDigitalRearview).perform(scrollTo(), click());
+            dialogView(R.id.switchRearviewTurnView).perform(scrollTo()).check(matches(isChecked()));
+        } finally {
+            SharedPreferences.Editor restore = prefs.edit();
+            for (String key : new String[]{parkingKey, rearviewKey, UiPrefs.KEY_DIGITAL_REARVIEW_DISPLAY_TARGET}) {
+                Object value = saved.get(key);
+                if (value instanceof Boolean) restore.putBoolean(key, (Boolean) value);
+                else if (value instanceof Integer) restore.putInt(key, (Integer) value);
+                else restore.remove(key);
+            }
+            restore.commit();
+        }
+    }
+
     @Test public void parkingSnapshotDefaultsOffAndPersistsInDashcamSettings() {
         SharedPreferences prefs = UiPrefs.getPrefs(InstrumentationRegistry.getInstrumentation().getTargetContext());
         Object saved = prefs.getAll().get(ParkingSnapshot.KEY_ENABLED);

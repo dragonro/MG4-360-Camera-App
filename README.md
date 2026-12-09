@@ -219,6 +219,8 @@ A community camera mod for the MG4 EV (AAOS 9, pre-2026 facelift), featuring liv
 - In **Settings → Digital Rearview → View while signaling**, select **Signal camera**, **Sides**, or **3D** for the infotainment display. The mirror returns to its usual view when the signal ends. With no signal active, the floating mirror's **3D / Rear** button switches between the surround view and the rear camera.
 - In **Settings → Parking**, enable **Orient 3D with steering** to turn the surround view toward the current steering direction. In the rearview's 3D signal view, the indicator supplies the direction when live steering is unavailable.
 
+**Turn panorama** is available independently under **Parking** (the right camera panel) and **Digital Rearview** (the infotainment overlay). In Drive, a left or right indicator opens the stitched view. With no indicator, steering opens it at 90° from center at speeds up to 15 km/h, and it closes as the steering wheel comes back below 65°. The view pans toward the projected path while turning. The normal view returns after the trigger clears, and reverse uses the existing rear camera route. The panorama requires valid vehicle calibration and fresh front and relevant side frames.
+
 ## Quick Guides
 
 **App display**

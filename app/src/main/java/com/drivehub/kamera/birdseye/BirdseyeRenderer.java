@@ -66,6 +66,10 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
     public void setGuideGeometry(com.drivehub.kamera.steering.WheelGuides.Geometry geometry){guideGeometry=java.util.Objects.requireNonNull(geometry);}
     public void setGuideDirection(com.drivehub.kamera.steering.WheelGuides.Direction direction){guideDirection=java.util.Objects.requireNonNull(direction);}
     private RivelaBowlPass bowlPass;
+    private CylindricalTurnPass turnPass;
+    private boolean turnPassFailed;
+    volatile float turnYaw = Float.NaN;
+    volatile boolean turnActive;
     private PdcGroundPass pdcPass;
     private WheelGuidePass guidePass;
     private BirdseyeCarPass carPass;
@@ -132,7 +136,7 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
     public void setWideZoom(float zoom){wideZoom=Float.isFinite(zoom)?Math.max(1,Math.min(2,zoom)):1;}
     int drawnGeneration() { return appliedGeneration; } // GL thread only
     boolean isCurrentGeneration(int generation) { return generation == resetGeneration; }
-    public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
+    public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; turnActive = false; }
 
     private static final String VERTEX =
             "attribute vec2 aPosition;\n" +
@@ -169,6 +173,7 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
         guideFrame.reset();guideProgress=outgoingGuideProgress=0;
         lastGuideAvailability=-1;
         program = 0; uploadedMesh = null; error = null; hasCarArtwork = false; uploadedCarColor = null;
+        turnPass=null;turnPassFailed=false;turnActive=false;
         bowlPass=null;pdcPass=null;guidePass=null;carPass=null;carArtworkGeometry=null;
         pdcUnavailable=false;guidesUnavailable=false;threeDActive=false;
         int[] depth=new int[1];GLES20.glGetIntegerv(GLES20.GL_DEPTH_BITS,depth,0);depthAvailable=depth[0]>=16;
@@ -276,7 +281,8 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
             if((guideMask&8)==0)guideAnimation.invalidateOutgoing(com.drivehub.kamera.steering.WheelGuides.Direction.REVERSE);
             guideFrame.update(angles,style,guideWidthMm,guideGeometry,direction,guideAnimation);
             outgoingGuideProgress=guideFrame.outgoing().level;
-            if(threeDRequested&&currentScene!=null&&currentScene.bowl()!=null&&currentModel!=null) {
+            boolean drewTurn = drawTurn(currentScene, mask, turnYaw);
+            if(!drewTurn&&threeDRequested&&currentScene!=null&&currentScene.bowl()!=null&&currentModel!=null) {
                 ThreeDFailure.Kind stage=ThreeDFailure.Kind.DEPTH;
                 try {
                     if(!depthAvailable)throw new IllegalStateException("No 16-bit depth buffer");
@@ -293,7 +299,7 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
                     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
                 }
             }
-            if(!drewThreeD) {
+            if(!drewThreeD && !drewTurn) {
             float zoom=useWide?wideZoom:1;
             float groundWidth=mesh.groundWidth/zoom,groundHeight=mesh.groundHeight/zoom;
             GLES20.glUseProgram(program);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_BLEND);
@@ -346,12 +352,33 @@ public final class BirdseyeRenderer implements GLSurfaceView.Renderer {
             }
             checkGl();
             threeDActive=drewThreeD; // Publish completed-frame state, never an in-flight false pulse.
-            wideActive=!drewThreeD&&useWide;
+            turnActive = drewTurn;
+            wideActive=!drewThreeD&&!drewTurn&&useWide;
             freshMask = mask;displayMask = visibleMask;
             renderedFrames++; lastDrawElapsedMs = SystemClock.elapsedRealtime();
         } catch (RuntimeException e) { fail(e); }
         lastDrawCpuUs = (System.nanoTime()-start)/1000;
         recordTiming(System.nanoTime());
+    }
+
+    private boolean drawTurn(RivelaScene currentScene, int mask, float yaw) {
+        CylindricalTurnMesh mesh = currentScene == null ? null : currentScene.turnMesh();
+        if (turnPassFailed || mesh == null || !Float.isFinite(yaw)
+                || !CylindricalTurnMesh.hasFreshTurnFrames(yaw, mask)) return false;
+        try {
+            if (turnPass == null) turnPass = new CylindricalTurnPass();
+            turnPass.draw(mesh, width, height, yaw, textures, mask);
+            return true;
+        } catch (RuntimeException | OutOfMemoryError error) {
+            Log.w("Birdseye", "Turn panorama unavailable; keeping the regular camera view", error);
+            turnPassFailed = true;
+            if (turnPass != null) turnPass.close();
+            turnPass = null;
+            RivelaBowlPass.disableAttributes();
+            for (int drain = 0; drain < 16 && GLES20.glGetError() != GLES20.GL_NO_ERROR; drain++) {}
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+            return false;
+        }
     }
 
     private void initializeCarArtwork() {

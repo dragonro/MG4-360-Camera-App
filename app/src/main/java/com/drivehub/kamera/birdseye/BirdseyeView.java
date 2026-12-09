@@ -31,6 +31,8 @@ import com.drivehub.kamera.CameraProbe;
 import com.drivehub.kamera.camera.CameraHandoffController;
 import com.drivehub.kamera.R;
 import com.drivehub.kamera.settings.UiPrefs;
+import com.drivehub.kamera.signal.SignalService;
+import com.drivehub.kamera.signal.TurnViewPolicy;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutionException;
@@ -70,6 +72,8 @@ public final class BirdseyeView extends FrameLayout {
     private final PdcGeometry pdc=new PdcGeometry();
     private SteeringSnapshot steeringSnapshot=SteeringSnapshot.EMPTY;
     private Runnable overlayFailure;
+    private boolean turnOverlay;
+    private final TurnViewPolicy turnView = new TurnViewPolicy();
     private float signalYaw;
     private long lastOrientationMs = -1;
     private final SteeringGuidance steeringGuidance=new SteeringGuidance();
@@ -107,6 +111,11 @@ public final class BirdseyeView extends FrameLayout {
         SteeringGuidance.Frame frame=steeringGuidance.update(steeringSnapshot,gear,resumed&&!blocked&&!renderFailed,nowMs);
         renderer.steering.setSolution(frame.wheels,frame.guidanceAvailable,frame.direction);
         updateOrientation(frame, nowMs);
+        if (!turnOverlay && overlayFailure == null) {
+            renderer.turnYaw = turnView.update(resumed && !blocked && !SignalService.isReverseActive()
+                            && prefs.getBoolean(UiPrefs.KEY_PARKING_TURN_VIEW, false),
+                    SignalService.turnSignal(), motion, steeringSnapshot, nowMs);
+        }
         updateGuideVisibility(motion,nowMs);
     }
     private void updateOrientation(SteeringGuidance.Frame frame, long nowMs) {
@@ -124,11 +133,32 @@ public final class BirdseyeView extends FrameLayout {
     public void configureOverlay(float yaw, Runnable onFailure) {
         overlayFailure = onFailure;
         signalYaw = yaw;
+        hideOverlayControls();
+        applyMode();
+    }
+
+    public void configureTurnOverlay(float yaw) {
+        turnOverlay = true;
+        renderer.turnYaw = yaw;
+        hideOverlayControls();
+        applyMode();
+    }
+
+    private void hideOverlayControls() {
         modeToggle.setVisibility(GONE);
         wideToggle.setVisibility(GONE);
         guidesToggle.setVisibility(GONE);
         gl.setOnTouchListener(null);
-        applyMode();
+    }
+
+    public void setTurnOverlayYaw(float yaw) {
+        renderer.turnYaw = yaw;
+    }
+
+    public boolean isTurnOverlayReady() {
+        return resumed && !blocked && source.ready && !renderFailed && renderer.error == null
+                && renderer.turnActive
+                && SystemClock.elapsedRealtime() - renderer.lastDrawElapsedMs <= 300;
     }
 
     public void setOverlaySignalYaw(float yaw) {
@@ -136,6 +166,7 @@ public final class BirdseyeView extends FrameLayout {
     }
 
     private String handoffOutput() {
+        if (turnOverlay) return "rearview-turn";
         return overlayFailure != null ? "rearview-surround" : "birdseye";
     }
 
@@ -148,12 +179,12 @@ public final class BirdseyeView extends FrameLayout {
     private void applyMode() {
         saveWideZoom();
         renderer.setWideZoom(prefs.getFloat(UiPrefs.KEY_PARKING_SURROUND_WIDE_ZOOM,1));
-        boolean mode=overlayFailure != null || prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false);
+        boolean mode=!turnOverlay && (overlayFailure != null || prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false));
         renderer.setThreeD(mode);
-        boolean wide=overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false);
+        boolean wide=!turnOverlay && overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false);
         renderer.setWide(wide);
         if(wideToggle!=null){
-            wideToggle.setVisibility(mode?GONE:VISIBLE);wideToggle.setSelected(wide);
+            wideToggle.setVisibility(turnOverlay || mode ? GONE : VISIBLE);wideToggle.setSelected(wide);
             wideToggle.setText(wide?R.string.surround_label_normal:R.string.surround_label_wide);
             wideToggle.setContentDescription(getContext().getString(wide?R.string.surround_mode_normal:R.string.surround_mode_wide));
         }
@@ -172,7 +203,7 @@ public final class BirdseyeView extends FrameLayout {
         if(mode)prepareThreeD();
     }
     private void applyGuides() {
-        boolean enabled=overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES,true);
+        boolean enabled=!turnOverlay && overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES,true);
         guidesEnabled=enabled;
         guideSpeedLimitEnabled=UiPrefs.isParkingGuideSpeedLimitEnabled(prefs);
         guideSpeedKmh=UiPrefs.getParkingGuideSpeedKmh(prefs);
@@ -259,12 +290,12 @@ public final class BirdseyeView extends FrameLayout {
                 overlayFailure.run();
                 return;
             }
-            if(overlayFailure == null&&renderer.threeDError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false)) {
+            if(!turnOverlay&&overlayFailure == null&&renderer.threeDError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false)) {
                 ThreeDFailure failure=renderer.threeDFailure;
                 prefs.edit().putBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false).apply();
                 if(failure!=null)showThreeDFailure(failure);
             }
-            if(overlayFailure == null&&renderer.wideError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false)) {
+            if(!turnOverlay&&overlayFailure == null&&renderer.wideError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false)) {
                 prefs.edit().putBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false).apply();
                 Toast.makeText(getContext(),R.string.surround_wide_failed,Toast.LENGTH_LONG).show();
             }
@@ -318,7 +349,7 @@ public final class BirdseyeView extends FrameLayout {
                 cameraWarning.setText(getContext().getString(R.string.birdseye_partial, missing.toString()));
             }
         }
-        if(renderer.threeDRequested&&!renderer.threeDActive) {
+        if(renderer.threeDRequested&&!renderer.threeDActive&&!renderer.turnActive) {
             message.setText(R.string.surround_3d_loading);message.setVisibility(VISIBLE);lastMask=-1;
         }
     }
@@ -500,6 +531,7 @@ public final class BirdseyeView extends FrameLayout {
         final String[] calibrationHash = {null};
         final CalibrationReadState reads=new CalibrationReadState();
         final boolean[] attachTraced={false};
+        final RivelaScene[] projectionScene = {null};
         calibrationRetrying=false;
         renderer.invalidateFrames(); showMessage(restarting?R.string.birdseye_calibration_rechecking:R.string.birdseye_loading);
         task = IO.scheduleWithFixedDelay(() -> {
@@ -528,6 +560,10 @@ public final class BirdseyeView extends FrameLayout {
             try {
                 if (!c.sha256.equals(calibrationHash[0])) {
                     ProjectionAssets projection=ProjectionAssets.get(c);trace("projection ready");
+                    projectionScene[0] = projection.scene;
+                    if (turnOverlay || prefs.getBoolean(UiPrefs.KEY_PARKING_TURN_VIEW, false)) {
+                        projection.scene.prepareTurnMesh();
+                    }
                     main.post(() -> {
                         if (generation != token) return;
                         scene=projection.scene;renderer.setScene(projection.scene);
@@ -539,6 +575,8 @@ public final class BirdseyeView extends FrameLayout {
                         Log.i("Birdseye", "Vehicle calibration SHA-256="+c.sha256);
                     });
                     calibrationHash[0] = c.sha256;
+                } else if (turnOverlay || prefs.getBoolean(UiPrefs.KEY_PARKING_TURN_VIEW, false)) {
+                    projectionScene[0].prepareTurnMesh();
                 }
             }catch(Exception error) {
                 calibrationHash[0]=null;
