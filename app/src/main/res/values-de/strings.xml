@@ -408,4 +408,9 @@
     <string name="settings_dev_reverse_companion">Rückfahr-Begleiter</string>
     <string name="settings_dev_reverse_companion_enabled">PDC über der OEM-Rückansicht anzeigen</string>
     <string name="settings_dev_reverse_companion_hint">In R mit erlaubter OEM-Kamera zeigt diese App ihre PDC-Werte vorne und hinten oben links über der Original-Rückansicht an, ohne die Kameras zu übernehmen. Berührungen gehen an den OEM-Bildschirm. Zum Testen neuer Parkfunktionen neben der Originalansicht.</string>
+    <string name="settings_signal_curbside_view">Entzerrte Seitenansicht im Kamerafenster</string>
+    <string name="settings_rearview_surround_view">3D statt Rückfahrkamera anzeigen</string>
+    <string name="settings_rearview_signal_view">Ansicht beim Blinken</string>
+    <string name="settings_rearview_view_direction">Blinkerkamera</string>
+    <string name="settings_surround_follow_steering">3D nach Lenkung ausrichten</string>
 </resources>

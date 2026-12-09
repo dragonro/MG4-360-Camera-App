@@ -2,6 +2,7 @@ package com.drivehub.kamera.side;
 
 import android.content.Context;
 import android.os.Handler;
+import android.content.SharedPreferences;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AttributeSet;
@@ -12,17 +13,16 @@ import android.view.SurfaceView;
 import android.view.ViewGroup;
 
 import com.drivehub.kamera.camera.CameraHandoffController;
+import com.drivehub.kamera.camera.CameraIndex;
+import com.drivehub.kamera.settings.UiPrefs;
 import com.drivehub.kamera.dev.DevRuntimeLog;
 
+import java.util.function.IntConsumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Two native window outputs using the same RGBA frames as the main camera preview. */
 public final class SideCameraView extends ViewGroup {
-    interface Listener {
-        void onFreshSides(int mask);
-    }
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SurfaceView[] surfaces = new SurfaceView[2];
     // Native side outputs are process-wide. Serialize old-window cleanup before a new attach.
@@ -47,11 +47,47 @@ public final class SideCameraView extends ViewGroup {
     };
     private boolean active, yielded;
     private int lastMask = -1;
-    private Listener listener;
+    private IntConsumer listener;
+    private final int singleSide;
+    private AdvancedWheelProjection overlayProjection;
+
+    public static SideCameraView forOverlay(Context context, CameraIndex camera) {
+        if (!camera.isSide()) throw new IllegalArgumentException("Expected a side camera");
+        return new SideCameraView(context, null, camera == CameraIndex.LEFT ? 0 : 1);
+    }
+
+    public void startOverlay() {
+        if (singleSide < 0 || overlayProjection != null) return;
+        SharedPreferences prefs = UiPrefs.getPrefs(getContext());
+        yieldToOem(UiPrefs.isOemCameraAccessBlocked(prefs));
+        resumeDisplay();
+        SideCameraNative.setWheelsMode(false);
+        SideCameraNative.setSideCorrection(true);
+        overlayProjection = AdvancedWheelProjection.forView(getContext());
+        overlayProjection.setActive(true);
+    }
+
+    public void stopOverlay() {
+        if (overlayProjection == null) return;
+        overlayProjection.close();
+        overlayProjection = null;
+        pauseDisplay();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopOverlay();
+        super.onDetachedFromWindow();
+    }
 
     public SideCameraView(Context context, AttributeSet attrs) {
+        this(context, attrs, -1);
+    }
+
+    private SideCameraView(Context context, AttributeSet attrs, int singleSide) {
         super(context, attrs);
+        this.singleSide = singleSide;
         for (int side = 0; side < 2; side++) {
+            if (singleSide >= 0 && side != singleSide) continue;
             final int index = side;
             SurfaceView view = new SurfaceView(context);
             surfaces[side] = view;
@@ -78,7 +114,7 @@ public final class SideCameraView extends ViewGroup {
         }
     }
 
-    void setListener(Listener value) {
+    public void setListener(IntConsumer value) {
         listener = value;
     }
 
@@ -87,7 +123,10 @@ public final class SideCameraView extends ViewGroup {
     }
 
     void resumeDisplay() {
-        if (owner != null && owner != this) owner.pauseDisplay();
+        if (owner != null && owner != this) {
+            if (owner.singleSide >= 0) owner.stopOverlay();
+            else owner.pauseDisplay();
+        }
         owner = this;
         active = true;
         if (!yielded) IO.execute(SideCameraNative::enablePreviews);
@@ -133,6 +172,7 @@ public final class SideCameraView extends ViewGroup {
         long now = SystemClock.elapsedRealtime();
         int mask = 0;
         for (int side = 0; side < 2; side++) {
+            if (surfaces[side] == null) continue;
             Surface surface = surfaces[side].getHolder().getSurface();
             boolean needed = available[side] && surface.isValid();
             String key = "side-" + side;
@@ -186,12 +226,17 @@ public final class SideCameraView extends ViewGroup {
     private void publishState(int mask) {
         if (lastMask == mask) return;
         lastMask = mask;
-        if (active && listener != null) listener.onFreshSides(mask);
+        if (active && listener != null) listener.accept(mask);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
         setMeasuredDimension(width, height);
+        if (singleSide >= 0) {
+            surfaces[singleSide].measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            return;
+        }
         for (SurfaceView view : surfaces) {
             view.measure(MeasureSpec.makeMeasureSpec(Math.round(254 * width / 540f), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.round(456 * height / 640f), MeasureSpec.EXACTLY));
@@ -199,6 +244,10 @@ public final class SideCameraView extends ViewGroup {
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        if (singleSide >= 0) {
+            surfaces[singleSide].layout(0, 0, r - l, b - t);
+            return;
+        }
         for (int side = 0; side < 2; side++) {
             SurfaceView view = surfaces[side];
             int x = Math.round((12 + side * 262) * (r - l) / 540f);

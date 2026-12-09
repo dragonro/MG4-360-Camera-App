@@ -94,6 +94,70 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/rearviewInfotainmentViews"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="72dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/DrivehubSettingsCardRowLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/settings_rearview_surround_view" />
+
+                <Switch
+                    android:id="@+id/switchRearviewSurroundView"
+                    style="@style/DrivehubSettingsSwitch" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/DrivehubSettingsCardRowLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="@string/settings_rearview_signal_view" />
+
+            <com.drivehub.kamera.settings.SegmentedControl
+                android:id="@+id/segRearviewSignalView"
+                style="@style/DrivehubSettingsSegmentGroup"
+                android:layout_width="match_parent">
+
+                <TextView
+                    android:id="@+id/segRearviewSignalCamera"
+                    style="@style/DrivehubSettingsSegmentItem"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_settings_segment_start"
+                    android:text="@string/settings_rearview_view_direction" />
+
+                <TextView
+                    android:id="@+id/segRearviewSignalCurbside"
+                    style="@style/DrivehubSettingsSegmentItem"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_settings_segment_middle"
+                    android:text="@string/side_camera_sides" />
+
+                <TextView
+                    android:id="@+id/segRearviewSignalSurround"
+                    style="@style/DrivehubSettingsSegmentItem"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_settings_segment_end"
+                    android:text="@string/surround_label_3d" />
+
+            </com.drivehub.kamera.settings.SegmentedControl>
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/rearviewIpkOptions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

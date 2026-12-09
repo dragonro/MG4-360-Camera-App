@@ -4,7 +4,11 @@ import com.drivehub.kamera.CameraProbe;
 import com.drivehub.kamera.MainActivity;
 import com.drivehub.kamera.R;
 
+import com.drivehub.kamera.birdseye.BirdseyeView;
 import com.drivehub.kamera.helper.app.NotificationChannelHelper;
+import com.drivehub.kamera.side.SideCameraGeometry;
+import com.drivehub.kamera.side.SideCameraView;
+import com.drivehub.kamera.steering.SteeringReader;
 import com.drivehub.kamera.signal.SignalService;
 import com.drivehub.kamera.settings.UiPrefs;
 
@@ -34,6 +38,8 @@ import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.Button;
+import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -47,6 +53,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     public static final String EXTRA_CAMERA_INDEX = "camera_index";
     public static final String EXTRA_OVERLAY_REASON = "overlay_reason";
     private static final String EXTRA_HIDE_WITH_FADE = "hide_with_fade";
+    private static final String EXTRA_REARVIEW_SIGNAL = "rearview_signal";
     public static final String OVERLAY_REASON_SIGNAL = "signal";
     public static final String OVERLAY_REASON_DIGITAL_REARVIEW = "digital_rearview";
 
@@ -73,7 +80,16 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
 
     private WindowManager windowManager;
     private View overlayView;
+    private enum Preview { CAMERA, CURBSIDE, SURROUND }
     private TextureView textureView;
+    private SideCameraView curbsideView;
+    private TextView curbsideStatus;
+    private Button rearviewModeToggle;
+    private boolean surroundFallback;
+    private BirdseyeView surroundView;
+    private SteeringReader surroundSteering;
+    private boolean rearviewSignal;
+    private int displayedCameraIndex = -1;
     private Surface textureSurface;
     private WindowManager.LayoutParams overlayParams;
     private int cameraIndex = CameraIndex.FRONT.getVideoIndex();
@@ -113,8 +129,15 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     private android.content.SharedPreferences uiPrefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (sharedPreferences, key) -> {
-                if (UiPrefs.KEY_SIGNAL_ENHANCED_PREVIEW.equals(key)
-                        && OVERLAY_REASON_SIGNAL.equals(overlayReason)) {
+                if (UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW.equals(key)
+                        || UiPrefs.KEY_REARVIEW_SIGNAL_VIEW.equals(key)
+                        || UiPrefs.KEY_REARVIEW_SURROUND_VIEW.equals(key)) {
+                    surroundFallback = false;
+                    updateOverlayPresentation(false);
+                    updatePreviewOutput();
+                } else if (UiPrefs.KEY_SIGNAL_ENHANCED_PREVIEW.equals(key)
+                        && OVERLAY_REASON_SIGNAL.equals(overlayReason)
+                        && preview() == Preview.CAMERA) {
                     stopPreview();
                     startPreview();
                 } else if (UiPrefs.KEY_SIGNAL_COMPACT_ENABLED.equals(key)
@@ -149,6 +172,11 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     public static void showOverlay(Context context, int cameraIndex, String overlayReason) {
+        showOverlay(context, cameraIndex, overlayReason, false);
+    }
+
+    public static void showOverlay(Context context, int cameraIndex, String overlayReason,
+                                   boolean rearviewSignal) {
         if (MainActivity.shouldBlockOverlay()) {
             hideOverlay(context);
             return;
@@ -157,6 +185,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         Intent i = new Intent(context, OverlayService.class);
         i.putExtra(EXTRA_CAMERA_INDEX, cameraIndex);
         i.putExtra(EXTRA_OVERLAY_REASON, overlayReason);
+        i.putExtra(EXTRA_REARVIEW_SIGNAL, rearviewSignal);
         context.startForegroundService(i);
     }
 
@@ -197,10 +226,13 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && intent.hasExtra(EXTRA_CAMERA_INDEX)) {
-            cameraIndex = intent.getIntExtra(EXTRA_CAMERA_INDEX, CameraIndex.FRONT.getVideoIndex());
+            int requested = intent.getIntExtra(EXTRA_CAMERA_INDEX, CameraIndex.FRONT.getVideoIndex());
+            if (cameraIndex != requested) surroundFallback = false;
+            cameraIndex = requested;
         }
         if (intent != null && intent.hasExtra(EXTRA_OVERLAY_REASON)) {
             overlayReason = intent.getStringExtra(EXTRA_OVERLAY_REASON);
+            rearviewSignal = intent.getBooleanExtra(EXTRA_REARVIEW_SIGNAL, false);
         }
         sOverlayReason = overlayReason == null ? "" : overlayReason;
         // Run as a foreground service so the overlay survives while the app is in the background.
@@ -218,6 +250,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         if (MainActivity.shouldBlockOverlay()) {
             if (overlayView != null) overlayView.setVisibility(View.GONE);
             sOverlayVisible = false;
+            removeProjectedOutput();
             stopPreview();
             stopSelf();
             return START_NOT_STICKY;
@@ -238,10 +271,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             if (geometry != null) geometry.refresh();
             applyOverlayCornerRadius();
             updateOverlayPresentation(false);
-            // If the overlay is already open and only the camera index changed, switch the feed.
-            if (textureSurface != null && textureSurface.isValid()) {
-                startPreview();
-            }
+            updatePreviewOutput();
         }
         return START_STICKY;
     }
@@ -339,6 +369,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         sOverlayVisible = true;
         sOverlayReason = overlayReason == null ? "" : overlayReason;
         applyPreviewTransform();
+        updatePreviewOutput();
 
         overlayView.setOnTouchListener((v, event) -> {
             // Two fingers: pinch to resize, with no dragging.
@@ -505,6 +536,20 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
             hideOverlay(OverlayService.this);
         });
         card.addView(btnDismissOverlay);
+
+        rearviewModeToggle = new Button(this);
+        rearviewModeToggle.setAllCaps(false);
+        rearviewModeToggle.setTextColor(0xFFFFFFFF);
+        rearviewModeToggle.setBackgroundResource(R.drawable.bg_overlay_tile);
+        rearviewModeToggle.setPadding(dpToPx(8), 0, dpToPx(8), 0);
+        FrameLayout.LayoutParams modeParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dpToPx(48), Gravity.TOP | Gravity.END);
+        modeParams.setMargins(0, dpToPx(8), dpToPx(8), 0);
+        card.addView(rearviewModeToggle, modeParams);
+        rearviewModeToggle.setOnClickListener(v -> {
+            boolean showSurround = !uiPrefs.getBoolean(UiPrefs.KEY_REARVIEW_SURROUND_VIEW, false);
+            uiPrefs.edit().putBoolean(UiPrefs.KEY_REARVIEW_SURROUND_VIEW, showSurround).apply();
+        });
         applyOverlayCornerRadius(card);
 
         return card;
@@ -590,9 +635,9 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private void normalizeOverlaySize() {
-        boolean shouldRotate = shouldRotatePreviewToDrivingDirection();
+        boolean portrait = preview() == Preview.CURBSIDE || shouldRotatePreviewToDrivingDirection();
         boolean isLandscape = preferredWidthPx >= preferredHeightPx;
-        if (shouldRotate == isLandscape) {
+        if (portrait == isLandscape) {
             int swappedWidth = preferredHeightPx;
             preferredHeightPx = preferredWidthPx;
             preferredWidthPx = swappedWidth;
@@ -603,6 +648,9 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private float getActiveOverlayAspect() {
+        if (preview() == Preview.CURBSIDE) {
+            return SideCameraGeometry.TILE_WIDTH / (float) SideCameraGeometry.SIDE_HEIGHT;
+        }
         return shouldRotatePreviewToDrivingDirection()
                 ? (float) DEFAULT_OVERLAY_HEIGHT_PX / (float) DEFAULT_OVERLAY_WIDTH_PX
                 : (float) DEFAULT_OVERLAY_WIDTH_PX / (float) DEFAULT_OVERLAY_HEIGHT_PX;
@@ -610,7 +658,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
 
     private boolean shouldRotatePreviewToDrivingDirection() {
         CameraIndex ci = CameraIndex.fromVideoIndex(cameraIndex);
-        return uiPrefs != null
+        return uiPrefs != null && preview() == Preview.CAMERA
                 && UiPrefs.isOverlayRotationToDrivingDirectionEnabled(uiPrefs)
                 && ci != null && ci.isSide();
     }
@@ -649,7 +697,8 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
     }
 
     private boolean isCompactEnabled() {
-        return uiPrefs != null && OVERLAY_REASON_SIGNAL.equals(overlayReason)
+        return uiPrefs != null && preview() == Preview.CAMERA
+                && OVERLAY_REASON_SIGNAL.equals(overlayReason)
                 && uiPrefs.getBoolean(UiPrefs.KEY_SIGNAL_COMPACT_ENABLED, false);
     }
 
@@ -812,6 +861,7 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         if (overlayView != null) {
             overlayView.animate().cancel();
         }
+        removeProjectedOutput();
         stopPreview();
         if (textureSurface != null) {
             textureSurface.release();
@@ -863,7 +913,105 @@ public class OverlayService extends Service implements TextureView.SurfaceTextur
         // no-op
     }
 
+    private Preview preview() {
+        if (uiPrefs == null || surroundFallback) return Preview.CAMERA;
+        if (OVERLAY_REASON_DIGITAL_REARVIEW.equals(overlayReason)) {
+            return uiPrefs.getBoolean(UiPrefs.KEY_REARVIEW_SURROUND_VIEW, false)
+                    ? Preview.SURROUND : Preview.CAMERA;
+        }
+        CameraIndex camera = CameraIndex.fromVideoIndex(cameraIndex);
+        if (camera == null || !camera.isSide()) return Preview.CAMERA;
+        if (rearviewSignal) {
+            UiPrefs.RearviewSignalView choice = UiPrefs.RearviewSignalView.fromPreferences(uiPrefs);
+            if (choice == UiPrefs.RearviewSignalView.CURBSIDE) return Preview.CURBSIDE;
+            if (choice == UiPrefs.RearviewSignalView.SURROUND) return Preview.SURROUND;
+            return Preview.CAMERA;
+        }
+        return uiPrefs.getBoolean(UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW, false)
+                ? Preview.CURBSIDE : Preview.CAMERA;
+    }
+
+    private void updatePreviewOutput() {
+        if (overlayView == null || textureView == null) return;
+        Preview output = preview();
+        boolean showToggle = OVERLAY_REASON_DIGITAL_REARVIEW.equals(overlayReason);
+        rearviewModeToggle.setVisibility(showToggle ? View.VISIBLE : View.GONE);
+        if (showToggle) {
+            boolean surroundSelected = uiPrefs.getBoolean(UiPrefs.KEY_REARVIEW_SURROUND_VIEW, false);
+            rearviewModeToggle.setText(surroundSelected ? R.string.main_camera_label_rear : R.string.surround_label_3d);
+            rearviewModeToggle.setContentDescription(getString(surroundSelected
+                    ? R.string.main_camera_label_rear : R.string.surround_mode_3d));
+        }
+        if (output == Preview.CAMERA) {
+            removeProjectedOutput();
+            CameraHandoffController.demand("overlay", true);
+            textureView.setVisibility(View.VISIBLE);
+            startPreview();
+            return;
+        }
+        CameraIndex camera = CameraIndex.fromVideoIndex(cameraIndex);
+        float signalYaw = camera == CameraIndex.LEFT ? -65f : camera == CameraIndex.RIGHT ? 65f : 0f;
+        if (output == Preview.SURROUND && surroundView != null) {
+            surroundView.setOverlaySignalYaw(signalYaw);
+            return;
+        }
+        if (output == Preview.CURBSIDE && curbsideView != null && displayedCameraIndex == cameraIndex) return;
+
+        stopPreview();
+        CameraHandoffController.demand("overlay", false);
+        textureView.setVisibility(View.INVISIBLE);
+        removeProjectedOutput();
+        FrameLayout card = (FrameLayout) overlayView;
+        FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        if (output == Preview.CURBSIDE) {
+            curbsideView = SideCameraView.forOverlay(this, camera);
+            card.addView(curbsideView, 1, fill);
+            curbsideStatus = new TextView(this);
+            curbsideStatus.setText(camera == CameraIndex.LEFT
+                    ? R.string.side_camera_left_missing : R.string.side_camera_right_missing);
+            curbsideStatus.setTextColor(0xFFFFFFFF);
+            curbsideStatus.setGravity(Gravity.CENTER);
+            curbsideStatus.setBackgroundColor(0xFF10151C);
+            card.addView(curbsideStatus, 2, new FrameLayout.LayoutParams(fill));
+            curbsideView.setListener(mask -> curbsideStatus.setVisibility(mask == 0 ? View.VISIBLE : View.GONE));
+            curbsideView.startOverlay();
+        } else {
+            surroundView = new BirdseyeView(this, null);
+            surroundView.configureOverlay(signalYaw, () -> {
+                surroundFallback = true;
+                updateOverlayPresentation(false);
+                updatePreviewOutput();
+            });
+            card.addView(surroundView, 1, fill);
+            surroundView.resumeDisplay();
+            surroundSteering = new SteeringReader(this, surroundView::setSteeringSnapshot);
+            surroundSteering.start();
+        }
+        displayedCameraIndex = cameraIndex;
+    }
+
+    private void removeProjectedOutput() {
+        if (curbsideView != null) {
+            curbsideView.setListener(null);
+            curbsideView.stopOverlay();
+            ((FrameLayout) overlayView).removeView(curbsideStatus);
+            ((FrameLayout) overlayView).removeView(curbsideView);
+            curbsideStatus = null;
+            curbsideView = null;
+        }
+        if (surroundView != null) {
+            surroundSteering.close();
+            surroundSteering = null;
+            surroundView.pauseDisplay();
+            ((FrameLayout) overlayView).removeView(surroundView);
+            surroundView = null;
+        }
+        displayedCameraIndex = -1;
+    }
+
     private void startPreview() {
+        if (preview() != Preview.CAMERA) return;
         long handoffGeneration = CameraHandoffController.generation();
         if (textureSurface == null || !textureSurface.isValid()) {
             return;

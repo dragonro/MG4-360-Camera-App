@@ -409,4 +409,9 @@
     <string name="settings_dev_reverse_companion">Doprovod při couvání</string>
     <string name="settings_dev_reverse_companion_enabled">Zobrazit PDC nad zadním pohledem OEM</string>
     <string name="settings_dev_reverse_companion_hint">V R s povolenou kamerou OEM zobrazí vlevo nahoře nad původním zadním pohledem přední a zadní hodnoty PDC čtené touto aplikací, bez převzetí kamer. Dotyky procházejí na obrazovku OEM. Pro testování nových parkovacích funkcí vedle původního pohledu.</string>
+    <string name="settings_signal_curbside_view">Narovnaný boční pohled ve vyskakovacím okně</string>
+    <string name="settings_rearview_surround_view">Zobrazit 3D místo zadní kamery</string>
+    <string name="settings_rearview_signal_view">Pohled při blikání</string>
+    <string name="settings_rearview_view_direction">Kamera ve směru blikání</string>
+    <string name="settings_surround_follow_steering">Otáčet 3D podle řízení</string>
 </resources>

@@ -333,4 +333,9 @@
     <string name="settings_dev_reverse_companion">Compagnon de marche arrière</string>
     <string name="settings_dev_reverse_companion_enabled">Afficher les PDC au-dessus de la vue arrière OEM</string>
     <string name="settings_dev_reverse_companion_hint">En R avec la caméra OEM autorisée, affiche en haut à gauche, par-dessus la vue arrière d\'origine, les radars avant et arrière lus par cette app, sans prendre les caméras. Les appuis passent à l\'écran OEM. Pour tester les nouvelles fonctions de stationnement à côté de la vue d\'origine.</string>
+    <string name="settings_signal_curbside_view">Vue latérale redressée dans la fenêtre flottante</string>
+    <string name="settings_rearview_surround_view">Afficher la 3D à la place de la caméra arrière</string>
+    <string name="settings_rearview_signal_view">Vue avec le clignotant</string>
+    <string name="settings_rearview_view_direction">Caméra du côté indiqué</string>
+    <string name="settings_surround_follow_steering">Orienter la 3D selon le braquage</string>
 </resources>

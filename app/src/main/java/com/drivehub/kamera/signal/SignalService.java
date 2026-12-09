@@ -1207,8 +1207,12 @@ public class SignalService extends Service {
             return;
         }
 
-        // Signal overlay and digital rearview are controlled separately.
-        if ((nextMode == 1 || nextMode == 2) && !isOverlayEnabled()) {
+        // An explicitly configured rearview can change views even with the standalone popup off.
+        boolean rearviewSignal = rearview.infotainment && (nextMode == 1 || nextMode == 2);
+        boolean useRearviewMode = rearviewSignal
+                && UiPrefs.RearviewSignalView.fromPreferences(UiPrefs.getPrefs(this))
+                != UiPrefs.RearviewSignalView.CAMERA;
+        if ((nextMode == 1 || nextMode == 2) && !isOverlayEnabled() && !useRearviewMode) {
             currentMode = nextMode;
             // Also hide any leftover overlay if the setting is disabled.
             mainHandler.removeCallbacks(hideRunnable);
@@ -1245,11 +1249,13 @@ public class SignalService extends Service {
         mainHandler.removeCallbacks(hideRunnable);
         if (nextMode == 1) {
             markOverlayShownNow();
-            OverlayService.showOverlay(this, CameraIndex.LEFT.getVideoIndex());
+            OverlayService.showOverlay(this, CameraIndex.LEFT.getVideoIndex(),
+                    OverlayService.OVERLAY_REASON_SIGNAL, rearviewSignal);
             Log.i(TAG, "Left signal => overlay " + CameraIndex.LEFT);
         } else if (nextMode == 2) {
             markOverlayShownNow();
-            OverlayService.showOverlay(this, CameraIndex.RIGHT.getVideoIndex());
+            OverlayService.showOverlay(this, CameraIndex.RIGHT.getVideoIndex(),
+                    OverlayService.OVERLAY_REASON_SIGNAL, rearviewSignal);
             Log.i(TAG, "Right signal => overlay " + CameraIndex.RIGHT);
         } else if (nextMode == 4) {
             clearOverlayShownTimestamp();

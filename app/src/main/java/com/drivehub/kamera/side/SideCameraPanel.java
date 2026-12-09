@@ -70,10 +70,10 @@ public final class SideCameraPanel extends ViewGroup {
     public void resumeDisplay() {
         displaying=true;if(advanced==null)createProjectionLoader();
         prefs.registerOnSharedPreferenceChangeListener(preferencesListener);
-        updateMode();
-        updateWheelAlignment();
         updateOemState();
         cameraView.resumeDisplay();
+        updateMode();
+        updateWheelAlignment();
     }
 
     public void pauseDisplay() {

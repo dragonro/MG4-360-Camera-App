@@ -410,4 +410,9 @@
     <string name="settings_dev_reverse_companion">Reverse companion</string>
     <string name="settings_dev_reverse_companion_enabled">Show PDC above the OEM rear view</string>
     <string name="settings_dev_reverse_companion_hint">In R with Allow OEM on, draws this app\'s front and rear PDC readings in the top-left corner above the stock rear view, without taking the cameras. Touches pass through to the OEM screen. For testing new parking features next to the stock view.</string>
+    <string name="settings_signal_curbside_view">Straightened side view in popup</string>
+    <string name="settings_rearview_surround_view">Show 3D instead of the rear camera</string>
+    <string name="settings_rearview_signal_view">View while signaling</string>
+    <string name="settings_rearview_view_direction">Signal camera</string>
+    <string name="settings_surround_follow_steering">Orient 3D with steering</string>
 </resources>

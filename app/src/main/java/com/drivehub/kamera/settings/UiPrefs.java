@@ -101,6 +101,10 @@ public final class UiPrefs {
     public static final float DEFAULT_PARKING_FRONT_WHEEL_ANGLE = 16.5f;
     public static final float DEFAULT_PARKING_REAR_WHEEL_ANGLE = -45f;
     public static final String KEY_SHOW_STATUS_BAR = "showStatusBar";
+    public static final String KEY_SIGNAL_CURBSIDE_VIEW = "signalCurbsideView";
+    public static final String KEY_REARVIEW_SIGNAL_VIEW = "rearviewSignalView";
+    public static final String KEY_REARVIEW_SURROUND_VIEW = "rearviewSurroundView";
+    public static final String KEY_SURROUND_FOLLOW_STEERING = "surroundFollowSteering";
     public static final String KEY_ALLOW_BETA_UPDATES = "allowBetaUpdates";
     public static final String KEY_SMOOTH_ENTRY = "smoothEntry";
     public static final String KEY_OVERLAY_RESIZE_LOCKED = "overlayResizeLocked";
@@ -191,6 +195,24 @@ public final class UiPrefs {
 
     public static int getTileCornerRadiusSetting(SharedPreferences prefs) {
         return clampRadiusSetting(prefs.getInt(KEY_TILE_CORNER_RADIUS, DEFAULT_TILE_CORNER_RADIUS));
+    }
+
+    public enum RearviewSignalView {
+        CAMERA("camera"), CURBSIDE("curbside"), SURROUND("surround");
+
+        public final String key;
+
+        RearviewSignalView(String key) {
+            this.key = key;
+        }
+
+        public static RearviewSignalView fromPreferences(SharedPreferences prefs) {
+            String selected = prefs.getString(KEY_REARVIEW_SIGNAL_VIEW, CAMERA.key);
+            for (RearviewSignalView view : values()) {
+                if (view.key.equals(selected)) return view;
+            }
+            return CAMERA;
+        }
     }
 
     public static boolean isBetaUpdatesEnabled(SharedPreferences prefs) {

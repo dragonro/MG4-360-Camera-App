@@ -69,6 +69,9 @@ public final class BirdseyeView extends FrameLayout {
     }
     private final PdcGeometry pdc=new PdcGeometry();
     private SteeringSnapshot steeringSnapshot=SteeringSnapshot.EMPTY;
+    private Runnable overlayFailure;
+    private float signalYaw;
+    private long lastOrientationMs = -1;
     private final SteeringGuidance steeringGuidance=new SteeringGuidance();
     private volatile RivelaScene scene;
     private Button modeToggle,wideToggle;
@@ -103,8 +106,39 @@ public final class BirdseyeView extends FrameLayout {
     void updateSteeringFrame(GearSnapshot gear,com.drivehub.kamera.steering.VehicleMotionSnapshot motion,long nowMs) {
         SteeringGuidance.Frame frame=steeringGuidance.update(steeringSnapshot,gear,resumed&&!blocked&&!renderFailed,nowMs);
         renderer.steering.setSolution(frame.wheels,frame.guidanceAvailable,frame.direction);
+        updateOrientation(frame, nowMs);
         updateGuideVisibility(motion,nowMs);
     }
+    private void updateOrientation(SteeringGuidance.Frame frame, long nowMs) {
+        boolean follow = renderer.threeDRequested
+                && prefs.getBoolean(UiPrefs.KEY_SURROUND_FOLLOW_STEERING, false);
+        float wheelAngle = follow && frame.steeringAvailable && frame.direction != null
+                ? (frame.wheels.leftDegrees + frame.wheels.rightDegrees) / 2f : Float.NaN;
+        float blend = lastOrientationMs < 0 ? 1f
+                : 1f - (float) Math.exp(-Math.max(0, nowMs - lastOrientationMs) / 180f);
+        renderer.orbit.orient(signalYaw, wheelAngle, blend);
+        lastOrientationMs = nowMs;
+    }
+
+    /** Configure an independent, 3D-only output before resuming the floating window. */
+    public void configureOverlay(float yaw, Runnable onFailure) {
+        overlayFailure = onFailure;
+        signalYaw = yaw;
+        modeToggle.setVisibility(GONE);
+        wideToggle.setVisibility(GONE);
+        guidesToggle.setVisibility(GONE);
+        gl.setOnTouchListener(null);
+        applyMode();
+    }
+
+    public void setOverlaySignalYaw(float yaw) {
+        signalYaw = yaw;
+    }
+
+    private String handoffOutput() {
+        return overlayFailure != null ? "rearview-surround" : "birdseye";
+    }
+
     public boolean rearFrameFresh() { return resumed&&!blocked&&source.ready&&(renderer.freshMask&8)!=0
             &&SystemClock.elapsedRealtime()-renderer.lastDrawElapsedMs<=500; }
     private void applyBlackBox() {
@@ -114,9 +148,9 @@ public final class BirdseyeView extends FrameLayout {
     private void applyMode() {
         saveWideZoom();
         renderer.setWideZoom(prefs.getFloat(UiPrefs.KEY_PARKING_SURROUND_WIDE_ZOOM,1));
-        boolean mode=prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false);
+        boolean mode=overlayFailure != null || prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false);
         renderer.setThreeD(mode);
-        boolean wide=prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false);
+        boolean wide=overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false);
         renderer.setWide(wide);
         if(wideToggle!=null){
             wideToggle.setVisibility(mode?GONE:VISIBLE);wideToggle.setSelected(wide);
@@ -138,7 +172,7 @@ public final class BirdseyeView extends FrameLayout {
         if(mode)prepareThreeD();
     }
     private void applyGuides() {
-        boolean enabled=prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES,true);
+        boolean enabled=overlayFailure == null && prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES,true);
         guidesEnabled=enabled;
         guideSpeedLimitEnabled=UiPrefs.isParkingGuideSpeedLimitEnabled(prefs);
         guideSpeedKmh=UiPrefs.getParkingGuideSpeedKmh(prefs);
@@ -220,12 +254,17 @@ public final class BirdseyeView extends FrameLayout {
         @Override public void run() {
             if (!resumed) return;
             if(!com.drivehub.kamera.parking.PdcReader.pdcWindow())pdc.set(PdcSnapshot.EMPTY);
-            if(renderer.threeDError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false)) {
+            if (overlayFailure != null && (renderer.threeDError != null || renderer.error != null)) {
+                if (renderer.threeDFailure != null) showThreeDFailure(renderer.threeDFailure);
+                overlayFailure.run();
+                return;
+            }
+            if(overlayFailure == null&&renderer.threeDError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false)) {
                 ThreeDFailure failure=renderer.threeDFailure;
                 prefs.edit().putBoolean(UiPrefs.KEY_PARKING_SURROUND_3D,false).apply();
                 if(failure!=null)showThreeDFailure(failure);
             }
-            if(renderer.wideError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false)) {
+            if(overlayFailure == null&&renderer.wideError!=null&&prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false)) {
                 prefs.edit().putBoolean(UiPrefs.KEY_PARKING_SURROUND_WIDE,false).apply();
                 Toast.makeText(getContext(),R.string.surround_wide_failed,Toast.LENGTH_LONG).show();
             }
@@ -246,7 +285,7 @@ public final class BirdseyeView extends FrameLayout {
             gl.setContinuousRendering(!blocked && source.ready && !renderFailed);
             long drawAgeMs = SystemClock.elapsedRealtime()-renderer.lastDrawElapsedMs;
             int fresh = drawAgeMs > 500 ? 0 : renderer.freshMask;
-            CameraHandoffController.ready("birdseye", !blocked && source.ready && !renderFailed && fresh != 0,
+            CameraHandoffController.ready(handoffOutput(), !blocked && source.ready && !renderFailed && fresh != 0,
                     handoffGeneration);
             updateCameraMessage();
             main.postDelayed(this, 50);
@@ -418,7 +457,7 @@ public final class BirdseyeView extends FrameLayout {
         if (resumed) return;
         resumed = true; renderFailed = false; renderer.error = null;
         traceStart=SystemClock.elapsedRealtime();trace("resume");
-        CameraHandoffController.demand("birdseye", true);
+        CameraHandoffController.demand(handoffOutput(), true);
         prefs.registerOnSharedPreferenceChangeListener(preferences);
         renderer.setCarColor(UiPrefs.getBirdseyeCarColor(prefs));
         applyBlackBox();applyMode();
@@ -430,7 +469,7 @@ public final class BirdseyeView extends FrameLayout {
         if (!resumed) return;
         saveWideZoom();
         resumed = false;
-        CameraHandoffController.demand("birdseye", false);
+        CameraHandoffController.demand(handoffOutput(), false);
         steeringSnapshot=SteeringSnapshot.EMPTY;steeringGuidance.reset();
         updateSteeringFrame(GearSnapshot.EMPTY,SystemClock.elapsedRealtime());
         prefs.unregisterOnSharedPreferenceChangeListener(preferences);

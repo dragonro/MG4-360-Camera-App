@@ -213,6 +213,12 @@ A community camera mod for the MG4 EV (AAOS 9, pre-2026 facelift), featuring liv
 >
 > Remember that you are working on a high-value vehicle, not a disposable device. Follow only instructions written for your exact hardware and software version, and proceed only if you fully understand the process. An incorrect downgrade may leave the FICM unusable or cause other unforeseen problems. This process is not approved or supported by MG. You have been warned.
 
+## Side and surround previews
+
+- In **Settings → Signal Camera**, enable **Straightened side view in popup** to show the curbside view for the indicated side.
+- In **Settings → Digital Rearview → View while signaling**, select **Signal camera**, **Sides**, or **3D** for the infotainment display. The mirror returns to its usual view when the signal ends. With no signal active, the floating mirror's **3D / Rear** button switches between the surround view and the rear camera.
+- In **Settings → Parking**, enable **Orient 3D with steering** to turn the surround view toward the current steering direction. In the rearview's 3D signal view, the indicator supplies the direction when live steering is unavailable.
+
 ## Quick Guides
 
 **App display**
@@ -600,7 +606,7 @@ The app builds without this file; banner notifications remain visible but their 
 
 **MG4 geometry (required for 3D view and model-dependent tests)**
 
-Supply `app/src/main/assets/mg4/model3d/car.meshbin`. The binary must match `model.json`, `paint-variants.json` and the paint atlases in the same directory. The loader validates hashes and model structure; copying an arbitrary OBJ or renaming a GLB is insufficient. Without the binary, the app still builds, but 3D falls back to 2D and model-dependent tests cannot pass.
+Supply `app/src/main/assets/mg4/model3d/car.meshbin`. For this branch the matching mesh is packaged at `assets/mg4/model3d/car.meshbin` in the [upstream v0.9.8 release APK](https://github.com/jamakr4/MG4-360-Camera-App/releases/tag/v0.9.8). Its SHA-256 must match `runtime_mesh.sha256` in `model.json`. The binary must match `model.json`, `paint-variants.json` and the paint atlases in the same directory. The loader validates hashes and model structure; copying an arbitrary OBJ or renaming a GLB is insufficient. Without the binary, the app still builds, but 3D falls back to 2D and model-dependent tests cannot pass.
 
 The eight 2D vehicle PNGs, eight 3D paint atlases, base atlas, metadata and attribution are already versioned. The original GLB, Blender scenes, intermediate `car.obj` and prepared `car.meshbin` remain local. Keep source scenes and intermediate export directories under `local-private/`, outside Android asset directories.
 

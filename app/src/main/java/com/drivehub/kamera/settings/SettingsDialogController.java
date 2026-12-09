@@ -148,6 +148,8 @@ public final class SettingsDialogController {
         SharedPreferences prefs = UiPrefs.getPrefs(activity);
         views = bindViews(prefs);
         wireOemCameraControls();
+        wirePreviewToggle(prefs, R.id.switchSignalCurbsideView, UiPrefs.KEY_SIGNAL_CURBSIDE_VIEW);
+        wirePreviewToggle(prefs, R.id.switchSurroundFollowSteering, UiPrefs.KEY_SURROUND_FOLLOW_STEERING);
         wireParkingSettings(prefs);
         wireSubControllers(prefs);
         wireRearviewDisplaySettings(prefs);
@@ -518,7 +520,27 @@ public final class SettingsDialogController {
         });
     }
 
+    private void wirePreviewToggle(SharedPreferences prefs, int viewId, String key) {
+        Switch toggle = dialog.findViewById(viewId);
+        toggle.setChecked(prefs.getBoolean(key, false));
+        toggle.setOnCheckedChangeListener((button, checked) -> prefs.edit().putBoolean(key, checked).apply());
+    }
+
     private void wireRearviewDisplaySettings(SharedPreferences prefs) {
+        wirePreviewToggle(prefs, R.id.switchRearviewSurroundView, UiPrefs.KEY_REARVIEW_SURROUND_VIEW);
+        SegmentedControl signalView = dialog.findViewById(R.id.segRearviewSignalView);
+        UiPrefs.RearviewSignalView selected = UiPrefs.RearviewSignalView.fromPreferences(prefs);
+        signalView.check(selected == UiPrefs.RearviewSignalView.CURBSIDE ? R.id.segRearviewSignalCurbside
+                : selected == UiPrefs.RearviewSignalView.SURROUND ? R.id.segRearviewSignalSurround
+                : R.id.segRearviewSignalCamera);
+        signalView.addOnButtonCheckedListener((group, id, checked) -> {
+            if (!checked) return;
+            UiPrefs.RearviewSignalView value = id == R.id.segRearviewSignalCurbside
+                    ? UiPrefs.RearviewSignalView.CURBSIDE : id == R.id.segRearviewSignalSurround
+                    ? UiPrefs.RearviewSignalView.SURROUND : UiPrefs.RearviewSignalView.CAMERA;
+            prefs.edit().putString(UiPrefs.KEY_REARVIEW_SIGNAL_VIEW, value.key).apply();
+        });
+        View infotainmentViews = dialog.findViewById(R.id.rearviewInfotainmentViews);
         SegmentedControl target = dialog.findViewById(R.id.segRearviewDisplayTarget);
         SegmentedControl screen = dialog.findViewById(R.id.segRearviewIpkScreen);
         SegmentedControl view = dialog.findViewById(R.id.segRearviewIpkView);
@@ -534,6 +556,7 @@ public final class SettingsDialogController {
                 ? R.id.segRearviewIpkMedia : R.id.segRearviewIpkNavigation);
         ipkOptions.setVisibility(DigitalRearviewPolicy.usesIpk(initialTarget) ? View.VISIBLE : View.GONE);
         tapOptions.setVisibility(DigitalRearviewPolicy.usesInfotainment(initialTarget) ? View.VISIBLE : View.GONE);
+        infotainmentViews.setVisibility(tapOptions.getVisibility());
         target.addOnButtonCheckedListener((group, id, checked) -> {
             if (!checked) return;
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -541,6 +564,7 @@ public final class SettingsDialogController {
                 UiPrefs.setDigitalRearviewDisplayTarget(prefs, i);
                 ipkOptions.setVisibility(DigitalRearviewPolicy.usesIpk(i) ? View.VISIBLE : View.GONE);
                 tapOptions.setVisibility(DigitalRearviewPolicy.usesInfotainment(i) ? View.VISIBLE : View.GONE);
+                infotainmentViews.setVisibility(tapOptions.getVisibility());
                 break;
             }
         });
